@@ -32,7 +32,7 @@ METADATA_PARASITE = "instagram-carousel-metadata"
 SOURCE_PARASITE = "instagram-carousel-source"
 RATIO_PARASITE = "instagram-carousel-ratio"
 AUTO_PARASITE = "instagram-carousel-settings"
-OUTLINE_PARASITE = "instagram-carousel-outline"
+EDGE_PARASITE = "instagram-carousel-edge"
 
 SHUFFLE_TRIES = 2000
 MAX_ZOOM = 1.15
@@ -46,7 +46,11 @@ MAX_SMALL_PER_SLIDE = 3
 # Size range of the small photos on top, as a share of the slide width.
 SMALL_LANDSCAPE = (0.42, 0.70)
 SMALL_PORTRAIT = (0.30, 0.50)
-OUTLINE_WIDTH = 3
+# Edge around photos on top: colour and width at Instagram size.
+EDGES = {"black": ("black", 3), "white": ("white", 10)}
+# How often a shuffle uses a full-height portrait on top, and overlapping small photos.
+STRIP_CHANCE = 0.4
+OVERLAP_CHANCE = 0.35
 
 FLOAT_PRECISIONS = (
     Gimp.Precision.HALF_LINEAR,
@@ -410,23 +414,26 @@ def choose_slides(ratios, widths, height, slide_width, wanted):
         f"These photos don't fit on {MAX_SLIDES} slides. Hide some of the photo layers.")
 
 
-def plan_backgrounds(widths, slide_width, slides):
+def plan_backgrounds(blocks, slide_width, slides):
     """Randomly order blocks and choose where each starts, leaving no gaps.
 
-    widths holds the narrowest width at which each block still fills the height.
     Returns [(block index, left, width), ...] from left to right. Each block is enlarged a
     little to use up the spare space, so some edges land on slide lines and others between
     them. If the blocks are slightly too wide, they come out narrower than their width and
     the next one covers the difference.
+
+    Of several random plans it takes the one that best opens with a big photo and keeps the
+    middle of the big photos, where the subject often is, away from the slide lines.
     """
+    widths = [width for _, width in blocks]
     total = slides * slide_width
     if sum(widths) > total:
         # Trim a little more than needed, to leave room for varied edges.
         keep = max(1 - MAX_TRIM, 0.97 * total / sum(widths))
         widths = [math.floor(width * keep) for width in widths]
     spare = total - sum(widths)
-    best, best_score = None, None
-    for _ in range(SHUFFLE_TRIES):
+
+    def random_plan():
         order = random.sample(range(len(widths)), len(widths))
         cuts = sorted(random.randint(0, spare) for _ in order[1:])
         edges, used = [0], 0
@@ -440,16 +447,30 @@ def plan_backgrounds(widths, slide_width, slides):
                 edge = line
             edges.append(edge)
         edges.append(total)
-        slots = [end - start for start, end in zip(edges, edges[1:])]
-        zoom = max(slot / widths[index] for slot, index in zip(slots, order))
-        on_line = [edge % slide_width == 0 for edge in edges[1:-1]]
-        mixed = any(on_line) and not all(on_line)
-        score = (max(zoom, MAX_ZOOM), not mixed)
-        if best is None or score < best_score:
-            best, best_score = list(zip(order, edges, slots)), score
-        if score == (MAX_ZOOM, False):
-            break
-    return best
+        return [(index, start, end - start)
+                for index, start, end in zip(order, edges, edges[1:])]
+
+    def faults(plan):
+        zoom = max(width / widths[index] for index, _, width in plan)
+        on_line = [left % slide_width == 0 for _, left, _ in plan[1:]]
+        cut_middles = 0
+        for index, left, width in plan:
+            middle = (left + width / 2) / slide_width
+            if len(blocks[index][0]) == 1 and abs(middle - round(middle)) < 0.15:
+                cut_middles += 1
+        return (max(zoom, MAX_ZOOM), not (any(on_line) and not all(on_line)),
+                len(blocks[plan[0][0]][0]) == 2, cut_middles)
+
+    plans = (random_plan() for _ in range(SHUFFLE_TRIES))
+    good, best = [], random_plan()
+    for plan in plans:
+        if faults(plan)[0] == MAX_ZOOM:
+            good.append(plan)
+            if len(good) == 30:
+                break
+        elif not good and faults(plan) < faults(best):
+            best = plan
+    return min(good, key=faults) if good else best
 
 
 def resize_canvas(image, slides, slide_width):
@@ -563,10 +584,31 @@ def busyness(table, scale, left, top, width, height):
     return total / ((x2 - x1) * (y2 - y1))
 
 
-def plan_small_photos(ratios, slides, slide_width, height, table, pairs):
+def plan_strip(ratio, big_photos, slide_width, height, table):
+    """Place a full-height portrait on a big photo that stays visible on both sides.
+
+    big_photos holds their (left, right). Returns (left, top, width, height) or None.
+    """
+    width, visible = round(height * ratio), round(0.2 * slide_width)
+    options = []
+    for start, end in big_photos:
+        room = (start + visible, end - visible - width)
+        if room[0] <= room[1]:
+            options += [(random.randint(*room), 0, width, height) for _ in range(6)]
+    if not options:
+        return None
+    if table:
+        scale = (len(table) - 1) / height
+        options.sort(key=lambda box: busyness(table, scale, *box))
+    return random.choice(options[:max(1, len(options) // 3)])
+
+
+def plan_small_photos(ratios, slides, slide_width, height, table, pairs, strip=None,
+                      retries=5):
     """Choose sizes and places for the small photos, as (left, top, width, height).
 
-    They are spread along the carousel without touching each other. About half cross a slide
+    They are spread along the carousel, sometimes with two overlapping at a corner and
+    otherwise without touching each other or the strip. About half cross a slide
     line, and quieter parts of the backgrounds are preferred. pairs holds the (left, right)
     of stacked photos, which are kept clear if possible because they are small already.
     """
@@ -575,8 +617,11 @@ def plan_small_photos(ratios, slides, slide_width, height, table, pairs):
     stretch = canvas_width / max(1, len(ratios))
     stretches = random.sample(range(len(ratios)), len(ratios))
     placed = []
+    overlaps = len(ratios) > 1 and random.random() < OVERLAP_CHANCE
     for ratio, section in zip(ratios, stretches):
         crosses = slides > 1 and random.random() < 0.5
+        # The second small photo joins the first one when this shuffle has an overlap.
+        partner = placed[0] if overlaps and len(placed) == 1 else None
         options = []
         for attempt in range(600):
             # Give up the finer wishes one by one if the space is tight.
@@ -592,9 +637,17 @@ def plan_small_photos(ratios, slides, slide_width, height, table, pairs):
             middle = (section + 0.5) * stretch + random.uniform(-0.5, 0.5) * spread
             left = round(min(max(middle - width / 2, margin), canvas_width - margin - width))
             top = random.randint(margin, max(margin, height - margin - photo_height))
+            if partner and attempt < 450:
+                x, y, w, h = partner
+                left = random.choice((x - width + round(0.3 * w), x + round(0.7 * w)))
+                top = random.choice((y - photo_height + round(0.35 * h), y + round(0.65 * h)))
+                if not (margin <= left <= canvas_width - margin - width
+                        and margin <= top <= height - margin - photo_height):
+                    continue
+            others = placed if not partner or attempt >= 450 else []
             if any(left < x + w + margin and x < left + width + margin
                    and top < y + h + margin and y < top + photo_height + margin
-                   for x, y, w, h in placed):
+                   for x, y, w, h in others + ([strip] if strip else [])):
                 continue
             if attempt < 450 and any(left < right and start < left + width
                                      for start, right in pairs):
@@ -605,11 +658,14 @@ def plan_small_photos(ratios, slides, slide_width, height, table, pairs):
             inside = (left // slide_width == (left + width) // slide_width
                       and left % slide_width >= margin
                       and (left + width) % slide_width <= slide_width - margin)
-            if attempt < 450 and not (on_line if crosses else inside):
+            if attempt < 450 and not partner and not (on_line if crosses else inside):
                 continue
             options.append((left, top, width, photo_height))
             if len(options) == 40:
                 break
+        if not options and retries:
+            return plan_small_photos(ratios, slides, slide_width, height, table, pairs,
+                                     strip, retries - 1)
         if not options:
             raise CarouselError("There isn't room for this many small photos. "
                                 "Use more slides, or hide some of the photo layers.")
@@ -620,20 +676,21 @@ def plan_small_photos(ratios, slides, slide_width, height, table, pairs):
     return placed
 
 
-def add_outline(layer):
-    """Add a thin black edge that is part of the layer, so it moves with the photo."""
+def add_edge(layer, edge, slide_width):
+    """Add a thin edge that is part of the layer, so it moves with the photo."""
     gi.require_version("Gegl", "0.4")
     from gi.repository import Gegl
 
-    Gimp.context_set_background(Gegl.Color.new("black"))
-    width, height = layer.get_width(), layer.get_height()
-    layer.resize(width + 2 * OUTLINE_WIDTH, height + 2 * OUTLINE_WIDTH,
-                 OUTLINE_WIDTH, OUTLINE_WIDTH)
-    write_text(layer, OUTLINE_PARASITE, "yes")
+    colour, thickness = EDGES[edge]
+    thickness = round(thickness * slide_width / SLIDE_WIDTH)
+    Gimp.context_set_background(Gegl.Color.new(colour))
+    layer.resize(layer.get_width() + 2 * thickness, layer.get_height() + 2 * thickness,
+                 thickness, thickness)
+    write_text(layer, EDGE_PARASITE, edge)
 
 
 def auto_settings(image):
-    settings = {"wide_portraits": False, "outline": True}
+    settings = {"wide_portraits": False, "edge": "black"}
     settings.update(json.loads(read_text(image, AUTO_PARASITE) or "{}"))
     return settings
 
@@ -659,7 +716,7 @@ def shuffle(image, wanted=0):
         ratios, widths, height, slide_width, wanted or slide_count(image))
     large = {index for photos, _ in blocks for index in photos}
     small = [index for index in range(len(layers)) if index not in large]
-    plan = plan_backgrounds([width for _, width in blocks], slide_width, slides)
+    plan = plan_backgrounds(blocks, slide_width, slides)
 
     image.undo_group_start()
     Gimp.context_push()
@@ -669,11 +726,10 @@ def shuffle(image, wanted=0):
         for index in small:
             layers[index].set_visible(False)
         done = 0
-        pairs = []
+        pairs, big_photos = [], []
         for position, left, width in plan:
             photos, full_width = blocks[position]
-            if len(photos) == 2:
-                pairs.append((left, left + width))
+            (pairs if len(photos) == 2 else big_photos).append((left, left + width))
             # A trimmed block keeps its full size; its right edge goes under the next one.
             width = max(width, full_width)
             heights = [round(width / ratios[index]) for index in photos]
@@ -693,16 +749,25 @@ def shuffle(image, wanted=0):
 
         rows = 60
         table = busy_map(image, round(image.get_width() * rows / height), rows) if small else None
-        boxes = plan_small_photos(
-            [ratios[index] for index in small], slides, slide_width, height, table,
-            pairs)
-        for (left, top, width, photo_height), index in sorted(zip(boxes, small)):
+        boxes = {}
+        portraits = [index for index in small if ratios[index] < 1]
+        if portraits and random.random() < STRIP_CHANCE:
+            index = random.choice(portraits)
+            strip = plan_strip(ratios[index], big_photos, slide_width, height, table)
+            if strip:
+                boxes[index] = strip
+        rest = [index for index in small if index not in boxes]
+        boxes.update(zip(rest, plan_small_photos(
+            [ratios[index] for index in rest], slides, slide_width, height, table, pairs,
+            next(iter(boxes.values()), None))))
+        for index, (left, top, width, photo_height) in sorted(
+                boxes.items(), key=lambda item: item[1]):
             Gimp.progress_init(f"Placing photo {done + 1} of {len(layers)}")
             layer = resized_photo(image, layers[index], width, photo_height)
             layer.set_offsets(left, top)
             layer.set_visible(True)
-            if settings["outline"] and read_text(layer, OUTLINE_PARASITE) is None:
-                add_outline(layer)
+            if settings["edge"] in EDGES and read_text(layer, EDGE_PARASITE) is None:
+                add_edge(layer, settings["edge"], slide_width)
             image.reorder_item(layer, None, 0)
             done += 1
             Gimp.progress_update(done / len(layers))
@@ -947,8 +1012,10 @@ class InstagramCarousel(Gimp.PlugIn):
                     "slides", "Auto: _slides (0 = same as canvas)",
                     "If the photos can't fill this many, the closest good count is used.",
                     0, MAX_SLIDES, 0, flags)
-                procedure.add_boolean_argument(
-                    "outline", "Auto: thin _black outline on small photos", "", True, flags)
+                procedure.add_choice_argument(
+                    "edge", "Auto: edge of photos on _top", "",
+                    choice(("black", "Thin black line"), ("white", "White border"),
+                           ("none", "None")), "black", flags)
                 procedure.add_boolean_argument(
                     "wide-portraits", "Auto: _enlarge background portraits across two slides",
                     "Crops the top and bottom of those portraits.", False, flags)
@@ -1010,7 +1077,7 @@ class InstagramCarousel(Gimp.PlugIn):
             if run_mode == Gimp.RunMode.INTERACTIVE:
                 files = ask_photos()
                 if not files or not ask(
-                        procedure, config, ["layout", "slides", "outline", "wide-portraits"]):
+                        procedure, config, ["layout", "slides", "edge", "wide-portraits"]):
                     return self.cancelled(procedure)
             else:
                 files = [Gio.File.new_for_path(path)
@@ -1027,7 +1094,7 @@ class InstagramCarousel(Gimp.PlugIn):
         """Shuffle Again has no window, so it reuses the last choices."""
         write_text(image, AUTO_PARASITE, json.dumps({
             "wide_portraits": config.get_property("wide-portraits"),
-            "outline": config.get_property("outline"),
+            "edge": config.get_property("edge"),
         }))
 
     def run_shuffle(self, procedure, _run_mode, image, _drawables, _config, _data):

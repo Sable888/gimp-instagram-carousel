@@ -34,14 +34,16 @@ Each shuffle mixes three things, chosen at random:
 
 - **Big photos** fill the full height, edge to edge. A 3:2 landscape covers about two slides and a portrait about one.
 - **Stacked pairs** are two landscapes one above the other, about one slide wide.
-- **Small photos** sit on top of the big ones at different sizes. About half cross a slide line. They avoid each other and the stacked pairs, and prefer quiet parts of the photo underneath, which is a rough guess at keeping subjects clear.
+- **Small photos** sit on top of the big ones at different sizes. About half cross a slide line. Sometimes two overlap at a corner; otherwise they keep clear of each other and of the stacked pairs. They prefer quiet parts of the photo underneath, which is a rough guess at keeping subjects clear.
 
-Edges between photos land on a slide line or between lines at random. Up to 5% of a photo's width may be tucked under the next photo.
+Some shuffles also lay a full-height portrait over a big photo, which shows on both sides of it.
+
+Auto prefers to open with a big photo and to keep the middle of big photos off the slide lines, when the sizes allow it. Edges between photos land on a slide line or between lines at random. Up to 5% of a photo's width may be tucked under the next photo.
 
 Settings, in Add Photos and Rearrange Photos:
 
 - **Slides:** 0 keeps the canvas's slide count. If the photos can't fill that many slides, auto uses a count that fits them. Fewer slides means more small photos on top.
-- **Thin black outline on small photos:** on by default.
+- **Edge of photos on top:** a thin black line, a white border or none.
 - **Enlarge background portraits across two slides:** makes big portraits twice as wide, which crops more than half of their height.
 
 To adjust a photo, drag it with the Move tool. Photos aren't cropped, so any part that is covered or hangs off the canvas is still there. Shuffling again replaces your adjustments, and Edit > Undo brings them back.
