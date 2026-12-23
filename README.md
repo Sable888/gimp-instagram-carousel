@@ -14,15 +14,26 @@ Works with GIMP 3.2. Tested with 3.2.8 on Windows and Linux. It has no Windows-o
 
 ## Install
 
-On this page, choose **Code > Download ZIP** and unzip it. Then close GIMP and copy the whole `instagram_carousel` folder into your GIMP plug-ins folder.
+1. On this page, choose **Code > Download ZIP** and unzip it.
+2. Open the unzipped `gimp-instagram-carousel-main` folder. On Windows there is often a second folder with the same name inside it, so open that one too. Keep going until you see a folder called `instagram_carousel`.
+3. Close GIMP, then drag that `instagram_carousel` folder into your GIMP plug-ins folder (see below for where it is). Don't drag the outer `gimp-instagram-carousel-main` folder, or GIMP won't find the plug-in.
+4. Open GIMP. **Carousel** appears in the menu bar.
+
+When it's in the right place, the plug-ins folder looks like this:
+
+```
+plug-ins
+└── instagram_carousel
+    └── instagram_carousel.py
+```
+
+### Where the plug-ins folder is
 
 **Windows:** paste `%appdata%\GIMP\3.2\plug-ins\` into the File Explorer address bar to open the folder.
 
 **Mac:** in Finder, choose **Go > Go to Folder** and paste `~/Library/Application Support/GIMP/3.2/plug-ins/`. If the folder doesn't exist, open GIMP once first.
 
 **Linux:** the folder is `~/.config/GIMP/3.2/plug-ins/`.
-
-Open GIMP. **Carousel** appears in the menu bar.
 
 ### If the Carousel tab doesn't appear on a Mac
 
