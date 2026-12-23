@@ -3,6 +3,7 @@
 
 import base64
 import os
+import random
 import re
 import struct
 import sys
@@ -15,6 +16,7 @@ from gi.repository import Gimp, Gio, GLib, GObject
 MENU = "<Image>/Carousel"
 PROC_NEW = "plug-in-instagram-carousel-new"
 PROC_ADD = "plug-in-instagram-carousel-add-photos"
+PROC_SHUFFLE = "plug-in-instagram-carousel-shuffle"
 PROC_ARRANGE = "plug-in-instagram-carousel-arrange"
 PROC_EXPORT = "plug-in-instagram-carousel-export"
 
@@ -25,6 +27,14 @@ MAX_SLIDES = 20
 BACKGROUND_NAME = "Carousel background"
 SLIDES_PARASITE = "instagram-carousel-slides"
 METADATA_PARASITE = "instagram-carousel-metadata"
+SOURCE_PARASITE = "instagram-carousel-source"
+RATIO_PARASITE = "instagram-carousel-ratio"
+AUTO_PARASITE = "instagram-carousel-auto"
+
+# Photos at least this wide for their height are landscapes and can share a slide.
+LANDSCAPE_RATIO = 1.2
+SHUFFLE_TRIES = 2000
+MAX_ZOOM = 1.15
 
 FLOAT_PRECISIONS = (
     Gimp.Precision.HALF_LINEAR,
@@ -85,6 +95,32 @@ def linear_rec2020_icc():
 
 
 # --- Carousel geometry ------------------------------------------------------
+
+
+def read_text(item, name):
+    parasite = item.get_parasite(name)
+    if parasite is None:
+        return None
+    return base64.b64decode(bytes(parasite.get_data())).decode("utf-8")
+
+
+def write_text(item, name, text):
+    # Stored as base64 because GIMP's Python bindings only accept ASCII parasite data.
+    item.attach_parasite(Gimp.Parasite.new(
+        name, Gimp.PARASITE_PERSISTENT, base64.b64encode(text.encode("utf-8"))))
+
+
+def set_slides(image, slides):
+    image.attach_parasite(Gimp.Parasite.new(
+        SLIDES_PARASITE, Gimp.PARASITE_PERSISTENT, str(slides).encode("ascii")))
+    guide = image.find_next_guide(0)
+    while guide:
+        following = image.find_next_guide(guide)
+        if image.get_guide_orientation(guide) == Gimp.OrientationType.VERTICAL:
+            image.delete_guide(guide)
+        guide = following
+    for index in range(1, slides):
+        image.add_vguide(index * image.get_width() // slides)
 
 
 def slide_count(image):
@@ -153,10 +189,7 @@ def new_canvas(ratio, slides, scale, hdr):
     background.set_lock_content(True)
     background.set_lock_position(True)
 
-    for index in range(1, slides):
-        image.add_vguide(index * slide_width)
-    image.attach_parasite(Gimp.Parasite.new(
-        SLIDES_PARASITE, Gimp.PARASITE_PERSISTENT, str(slides).encode("ascii")))
+    set_slides(image, slides)
     image.undo_enable()
     image.clean_all()
     return image
@@ -204,6 +237,9 @@ def arrange(image, layout):
     if not layers:
         raise CarouselError("There are no photos on this canvas yet.")
     slide_count(image)
+    if layout == "auto":
+        shuffle(image)
+        return
     image.undo_group_start()
     Gimp.context_push()
     try:
@@ -214,7 +250,183 @@ def arrange(image, layout):
     finally:
         Gimp.context_pop()
         image.undo_group_end()
-    return left
+
+
+def load_photo(image, file):
+    """Open a photo as a new layer for this canvas, converted to its colour space."""
+    photo = Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, file)
+    if photo is None:
+        raise CarouselError(
+            f"GIMP couldn't open {file.get_parse_name()}. "
+            f"{Gimp.get_pdb().get_last_error() or ''}".strip())
+    try:
+        photo.policy_rotate(False)
+        if len(photo.get_layers()) > 1:
+            photo.flatten()
+        layer = Gimp.Layer.new_from_drawable(photo.get_layers()[0], image)
+        layer.set_name(os.path.splitext(file.get_basename())[0])
+        layer.set_visible(True)
+        write_text(layer, SOURCE_PARASITE, file.get_uri())
+        write_text(layer, RATIO_PARASITE, repr(layer.get_width() / layer.get_height()))
+        metadata = photo.get_metadata()
+        if metadata is not None:
+            write_text(layer, METADATA_PARASITE, metadata.serialize())
+        return layer, is_hdr(photo)
+    finally:
+        photo.delete()
+
+
+# --- Auto layout ------------------------------------------------------------
+
+
+def make_blocks(ratios, height, slide_width, enlarged, wide_portraits):
+    """Decide what fills each stretch of the canvas.
+
+    Returns [(photo indexes from top to bottom, narrowest width that fills the height)].
+    Some landscapes are enlarged to full height, about two slides. The rest are paired one
+    above the other, which is about one slide and leaves both of them whole.
+    """
+    landscapes = [i for i, ratio in enumerate(ratios) if ratio >= LANDSCAPE_RATIO]
+    random.shuffle(landscapes)
+    count = min(enlarged, len(landscapes))
+    count += (len(landscapes) - count) % 2
+    large, paired = landscapes[:count], landscapes[count:]
+    blocks = [([i], round(height * ratios[i])) for i in large]
+    for top, bottom in zip(paired[::2], paired[1::2]):
+        width = height / (1 / ratios[top] + 1 / ratios[bottom])
+        blocks.append(([top, bottom], round(width)))
+    for i, ratio in enumerate(ratios):
+        if ratio < LANDSCAPE_RATIO:
+            wide = wide_portraits and ratio < 1
+            blocks.append(([i], 2 * slide_width if wide else round(height * ratio)))
+    return blocks
+
+
+def plan_shuffle(widths, slide_width):
+    """Randomly order blocks and choose where each starts, leaving no gaps.
+
+    widths holds the narrowest width at which each block still fills the height.
+    Returns (slides, [(block index, left, width), ...]) from left to right. Each block is
+    enlarged a little to use up the spare space, so some edges land on slide lines and
+    others between them.
+    """
+    slides = max(1, -(-sum(widths) // slide_width))
+    total = slides * slide_width
+    spare = total - sum(widths)
+    best, best_score = None, None
+    for _ in range(SHUFFLE_TRIES):
+        order = random.sample(range(len(widths)), len(widths))
+        cuts = sorted(random.randint(0, spare) for _ in order[1:])
+        edges, used = [0], 0
+        for index, cut in zip(order, cuts):
+            used += widths[index]
+            edge = used + cut
+            line = round(edge / slide_width) * slide_width
+            # Snap about half of the edges that can reach a slide line.
+            if used <= line <= used + spare and random.random() < 0.5:
+                edge = line
+            edges.append(edge)
+        edges.append(total)
+        slots = [end - start for start, end in zip(edges, edges[1:])]
+        if any(slot < widths[index] for slot, index in zip(slots, order)):
+            continue
+        zoom = max(slot / widths[index] for slot, index in zip(slots, order))
+        on_line = [edge % slide_width == 0 for edge in edges[1:-1]]
+        mixed = any(on_line) and not all(on_line)
+        score = (max(zoom, MAX_ZOOM), not mixed)
+        if best is None or score < best_score:
+            best, best_score = list(zip(order, edges, slots)), score
+        if score == (MAX_ZOOM, False):
+            break
+    return slides, best
+
+
+def resize_canvas(image, slides, slide_width):
+    """Change the number of slides, extending the background in its own colour."""
+    width, height = slides * slide_width, image.get_height()
+    if width != image.get_width():
+        image.resize(width, height, 0, 0)
+        for layer in image.get_layers():
+            if is_background(layer):
+                Gimp.context_set_background(layer.get_pixel(layer.get_width() - 1, 0))
+                layer.set_lock_content(False)
+                layer.set_lock_position(False)
+                layer.resize(width, height, 0, 0)
+                layer.set_lock_content(True)
+                layer.set_lock_position(True)
+    set_slides(image, slides)
+
+
+def source_file(layer):
+    """The file a photo was added from, if it is still there."""
+    uri = read_text(layer, SOURCE_PARASITE)
+    file = Gio.File.new_for_uri(uri) if uri else None
+    return file if file is not None and file.query_exists(None) else None
+
+
+def photo_ratio(layer):
+    """Width over height of the whole photo, even if the layer has been cropped."""
+    stored = read_text(layer, RATIO_PARASITE)
+    if stored and source_file(layer) is not None:
+        return float(stored)
+    return layer.get_width() / layer.get_height()
+
+
+def resized_photo(image, layer, width, height):
+    """The photo at a new size, reloaded from its file so shuffling never softens it."""
+    if (layer.get_width(), layer.get_height()) == (width, height):
+        return layer
+    file = source_file(layer)
+    if file is None:
+        fit_layer(layer, width, height)
+        return layer
+    fresh, _ = load_photo(image, file)
+    name = layer.get_name()
+    image.insert_layer(fresh, None, image.get_item_position(layer))
+    image.remove_layer(layer)
+    fresh.set_name(name)
+    fit_layer(fresh, width, height)
+    return fresh
+
+
+def shuffle(image):
+    """Lay every photo out in a new random order and fit the canvas to them."""
+    layers = photo_layers(image)
+    if not layers:
+        raise CarouselError("There are no photos on this canvas yet.")
+    slide_width, height = image.get_width() // slide_count(image), image.get_height()
+    enlarged, wide_portraits = (read_text(image, AUTO_PARASITE) or "2 no").split()
+    ratios = [photo_ratio(layer) for layer in layers]
+    blocks = make_blocks(ratios, height, slide_width, int(enlarged), wide_portraits == "yes")
+    slides, plan = plan_shuffle([width for _, width in blocks], slide_width)
+    if slides > MAX_SLIDES:
+        raise CarouselError(
+            f"These photos need {slides} slides and Instagram allows {MAX_SLIDES}. "
+            "Enlarge fewer photos, or hide some of the photo layers.")
+
+    image.undo_group_start()
+    Gimp.context_push()
+    try:
+        set_scaling_quality()
+        resize_canvas(image, slides, slide_width)
+        for number, (block, left, width) in enumerate(plan, 1):
+            Gimp.progress_init(f"Placing photos, {number} of {len(plan)}")
+            photos = blocks[block][0]
+            heights = [round(width / ratios[index]) for index in photos]
+            # Rounding can leave the block a pixel short of the bottom.
+            heights[-1] += max(0, height - sum(heights))
+            # Extra height hangs off the canvas, so the photo can still be moved up or down.
+            top = (height - sum(heights)) // 2
+            for index, photo_height in zip(photos, heights):
+                layer = resized_photo(image, layers[index], width, photo_height)
+                layer.set_offsets(left, top)
+                top += photo_height
+                # Keep the layer list in slide order, the first photo lowest.
+                image.reorder_item(layer, None, 0)
+            Gimp.progress_update(number / len(plan))
+    finally:
+        Gimp.context_pop()
+        image.undo_group_end()
 
 
 def add_photos(image, files, layout):
@@ -231,27 +443,16 @@ def add_photos(image, files, layout):
         set_scaling_quality()
         for index, file in enumerate(files):
             Gimp.progress_init(f"Adding photo {index + 1} of {len(files)}")
-            photo = Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, file)
-            if photo is None:
-                raise CarouselError(
-                    f"GIMP couldn't open {file.get_parse_name()}. "
-                    f"{Gimp.get_pdb().get_last_error() or ''}".strip())
-            try:
-                photo.flatten() if len(photo.get_layers()) > 1 else None
-                clipped_hdr |= is_hdr(photo) and not is_hdr(image)
-                metadata = photo.get_metadata()
-                layer = Gimp.Layer.new_from_drawable(photo.get_layers()[0], image)
-            finally:
-                photo.delete()
-            layer.set_name(os.path.splitext(file.get_basename())[0])
-            layer.set_visible(True)
+            layer, photo_is_hdr = load_photo(image, file)
+            clipped_hdr |= photo_is_hdr and not is_hdr(image)
             image.insert_layer(layer, None, 0)
-            if metadata is not None:
-                layer.attach_parasite(Gimp.Parasite.new(
-                    METADATA_PARASITE, Gimp.PARASITE_PERSISTENT,
-                    base64.b64encode(metadata.serialize().encode("utf-8"))))
-            left = place_layer(image, layer, layout, slide + index, left)
+            # Auto layout sizes the photos itself once they are all here.
+            left = place_layer(image, layer, "row" if layout == "auto" else layout,
+                               slide + index, left)
             Gimp.progress_update((index + 1) / len(files))
+        if layout == "auto":
+            shuffle(image)
+            left = 0
     finally:
         Gimp.context_pop()
         image.undo_group_end()
@@ -272,13 +473,10 @@ def slide_metadata(layers, left, right):
     for layer in layers:
         start, end = horizontal_span(layer)
         cover = min(end, right) - max(start, left)
-        parasite = layer.get_parasite(METADATA_PARASITE)
-        if cover > best_cover and parasite is not None:
-            best, best_cover = parasite, cover
-    if best is None:
-        return None
-    # Stored as base64 because GIMP's Python bindings only accept ASCII parasite data.
-    return Gimp.Metadata.deserialize(base64.b64decode(bytes(best.get_data())).decode("utf-8"))
+        text = read_text(layer, METADATA_PARASITE)
+        if cover > best_cover and text:
+            best, best_cover = text, cover
+    return Gimp.Metadata.deserialize(best) if best else None
 
 
 def free_prefix(folder, prefix):
@@ -361,6 +559,7 @@ def choice(*items):
 
 def layout_choice():
     return choice(
+        ("auto", "Auto: shuffled, no gaps, right number of slides"),
         ("row", "Side by side, full height"),
         ("fill", "One photo per slide, cropped to fill"),
         ("fit", "One photo per slide, whole photo"),
@@ -412,7 +611,7 @@ class InstagramCarousel(Gimp.PlugIn):
         return False
 
     def do_query_procedures(self):
-        return [PROC_NEW, PROC_ADD, PROC_ARRANGE, PROC_EXPORT]
+        return [PROC_NEW, PROC_ADD, PROC_SHUFFLE, PROC_ARRANGE, PROC_EXPORT]
 
     def do_create_procedure(self, name):
         flags = GObject.ParamFlags.READWRITE
@@ -437,9 +636,11 @@ class InstagramCarousel(Gimp.PlugIn):
             run, label, summary = {
                 PROC_ADD: (self.run_add, "_2. Add Photos...",
                            "Load photos onto the canvas and place them"),
-                PROC_ARRANGE: (self.run_arrange, "_3. Rearrange Photos...",
+                PROC_SHUFFLE: (self.run_shuffle, "_3. Shuffle Again",
+                               "Lay the photos out in a new random order"),
+                PROC_ARRANGE: (self.run_arrange, "_4. Rearrange Photos...",
                                "Scale and place every photo again, in layer order"),
-                PROC_EXPORT: (self.run_export, "_4. Export for Lightroom...",
+                PROC_EXPORT: (self.run_export, "_5. Export for Lightroom...",
                               "Save each slide as a TIFF that keeps HDR and colour"),
             }[name]
             procedure = Gimp.ImageProcedure.new(
@@ -451,7 +652,14 @@ class InstagramCarousel(Gimp.PlugIn):
                 | Gimp.ProcedureSensitivityMask.NO_DRAWABLES)
             if name in (PROC_ADD, PROC_ARRANGE):
                 procedure.add_choice_argument(
-                    "layout", "_Layout", "", layout_choice(), "row", flags)
+                    "layout", "_Layout", "", layout_choice(), "auto", flags)
+                procedure.add_int_argument(
+                    "enlarged", "Landscapes _across two slides",
+                    "Auto layout only. The other landscapes share a slide in pairs.",
+                    0, MAX_SLIDES // 2, 2, flags)
+                procedure.add_boolean_argument(
+                    "wide-portraits", "_Enlarge portraits across two slides",
+                    "Auto layout only. Crops the top and bottom of portraits.", False, flags)
             if name == PROC_ADD:
                 procedure.add_string_argument(
                     "files", "Files", "Paths, one per line (for scripts)", "", flags)
@@ -509,13 +717,27 @@ class InstagramCarousel(Gimp.PlugIn):
             slide_count(image)
             if run_mode == Gimp.RunMode.INTERACTIVE:
                 files = ask_photos()
-                if not files or not ask(procedure, config, ["layout"]):
+                if not files or not ask(
+                        procedure, config, ["layout", "enlarged", "wide-portraits"]):
                     return self.cancelled(procedure)
             else:
                 files = [Gio.File.new_for_path(path)
                          for path in config.get_property("files").splitlines() if path]
+            self.remember_auto(image, config)
             for note in add_photos(image, files, config.get_property("layout")):
                 Gimp.message(note)
+            return self.success(procedure)
+        return self.finish(procedure, action)
+
+    @staticmethod
+    def remember_auto(image, config):
+        """Shuffle Again has no window, so it reuses the last choices."""
+        wide = "yes" if config.get_property("wide-portraits") else "no"
+        write_text(image, AUTO_PARASITE, f"{config.get_property('enlarged')} {wide}")
+
+    def run_shuffle(self, procedure, _run_mode, image, _drawables, _config, _data):
+        def action():
+            shuffle(image)
             return self.success(procedure)
         return self.finish(procedure, action)
 
@@ -523,6 +745,7 @@ class InstagramCarousel(Gimp.PlugIn):
         def action():
             if run_mode == Gimp.RunMode.INTERACTIVE and not ask(procedure, config):
                 return self.cancelled(procedure)
+            self.remember_auto(image, config)
             arrange(image, config.get_property("layout"))
             return self.success(procedure)
         return self.finish(procedure, action)

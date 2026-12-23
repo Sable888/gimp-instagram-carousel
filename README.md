@@ -19,12 +19,25 @@ Tested with GIMP 3.2.8.
 ## Use
 
 1. **New Canvas:** pick 4:5 or 3:4 and up to 20 slides. Guides mark where each slide starts.
-2. **Add Photos:** pick your photos. They are placed in file-name order, after any already on the canvas.
-   - *Side by side, full height:* photos flow across the slides.
+2. **Add Photos:** pick your photos and a layout.
+   - *Auto:* shuffles the photos, fills every slide with no gaps and sets the number of slides for you. See below.
+   - *Side by side, full height:* photos flow across the slides in file-name order.
    - *One photo per slide, cropped to fill:* the overhang is trimmed off.
    - *One photo per slide, whole photo:* nothing is cropped.
-3. **Rearrange Photos** (optional): places every photo again, bottom layer first. Use it after reordering layers. Photos already shrunk or cropped don't regain detail.
-4. **Export for Lightroom:** saves one TIFF per slide. Slides with no photo are skipped, and earlier exports are never overwritten.
+3. **Shuffle Again:** a new random auto layout, with one click and the same settings.
+4. **Rearrange Photos:** switches layout or auto settings for the photos already on the canvas. The layouts other than auto go in layer order, bottom layer first.
+5. **Export for Lightroom:** saves one TIFF per slide. Slides with no photo are skipped, and earlier exports are never overwritten.
+
+### Auto layout
+
+Auto looks at each photo's shape:
+
+- **Landscapes:** the number you choose (2 by default) are enlarged across about two slides. The rest are paired one above the other, about one slide per pair. If one would be left over, it is enlarged too.
+- **Portraits and squares:** full height, about one slide for a portrait. *Enlarge portraits across two slides* makes portraits twice as wide, which crops more than half of their height.
+
+Edges between photos land on a slide line or between lines at random. To adjust a photo, drag it with the Move tool. Photos aren't cropped, so any part that hangs off the canvas is still there. Shuffling again replaces your adjustments, and Edit > Undo brings them back.
+
+Shuffling reloads photos from their original files to keep them sharp, so finish painting or colour edits after you settle on a layout, and leave the files where they were.
 
 Any part of a slide that isn't covered by a photo shows the background, which is white. Unlock the `Carousel background` layer to paint it another colour.
 
