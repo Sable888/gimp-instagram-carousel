@@ -21,7 +21,7 @@ Tested with GIMP 3.2.8.
 1. **New Canvas:** pick 4:5 or 3:4 and up to 20 slides. Guides mark where each slide starts.
 2. **Add Photos:** pick your photos and a layout.
    - *Auto:* shuffles the photos, fills every slide with no gaps and sets the number of slides for you. See below.
-   - *Side by side, full height:* photos flow across the slides in file-name order.
+   - *Side by side, full height:* photos flow across the slides in file-name order, and slides are added if they need more room.
    - *One photo per slide, cropped to fill:* the overhang is trimmed off.
    - *One photo per slide, whole photo:* nothing is cropped.
 3. **Shuffle Again:** a new random auto layout, with one click and the same settings.
@@ -35,7 +35,7 @@ Auto looks at each photo's shape:
 - **Landscapes:** the number you choose (2 by default) are enlarged across about two slides. The rest are paired one above the other, about one slide per pair. If one would be left over, it is enlarged too.
 - **Portraits and squares:** full height, about one slide for a portrait. *Enlarge portraits across two slides* makes portraits twice as wide, which crops more than half of their height.
 
-Edges between photos land on a slide line or between lines at random. To adjust a photo, drag it with the Move tool. Photos aren't cropped, so any part that hangs off the canvas is still there. Shuffling again replaces your adjustments, and Edit > Undo brings them back.
+Edges between photos land on a slide line or between lines at random. When it saves a whole slide, up to 5% of a photo's width is tucked under the next photo. To adjust a photo, drag it with the Move tool. Photos aren't cropped, so any part that is covered or hangs off the canvas is still there. Shuffling again replaces your adjustments, and Edit > Undo brings them back.
 
 Shuffling reloads photos from their original files to keep them sharp, so finish painting or colour edits after you settle on a layout, and leave the files where they were.
 
@@ -52,7 +52,7 @@ Any part of a slide that isn't covered by a photo shows the background, which is
 
 Export from Lightroom as **TIFF** with **HDR Output** on, in **HDR Rec. 2020**. GIMP shows anything brighter than white as plain white, but the detail is still there and is kept in the export.
 
-If GIMP says "Couldn't read page 2 of 2. Image might be corrupt", press OK. The photo is fine: that page holds Lightroom's Content Credentials, not a picture. Turning Content Credentials off when you export from Lightroom should stop the message.
+Lightroom's Content Credentials are stored as an extra TIFF page with no picture in it. If you open such a photo with File > Open, GIMP may say "Couldn't read page 2 of 2. Image might be corrupt" or "TIFF directory is missing required ImageLength field". The photo is fine. Add Photos and Shuffle Again check that the file is complete and keep those messages off screen; damaged files still show an error.
 
 HDR canvases are 32-bit float in linear Rec. 2020, the format Lightroom uses for HDR TIFFs. Turning HDR off makes a 16-bit Adobe RGB canvas.
 

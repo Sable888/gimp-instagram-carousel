@@ -2,6 +2,7 @@
 """Instagram Carousel for GIMP 3.2: canvas, photo layout and HDR-safe export."""
 
 import base64
+import math
 import os
 import random
 import re
@@ -35,6 +36,8 @@ AUTO_PARASITE = "instagram-carousel-auto"
 LANDSCAPE_RATIO = 1.2
 SHUFFLE_TRIES = 2000
 MAX_ZOOM = 1.15
+# Share of a photo's width that auto layout may cover up to save a whole slide.
+MAX_TRIM = 0.05
 
 FLOAT_PRECISIONS = (
     Gimp.Precision.HALF_LINEAR,
@@ -247,14 +250,72 @@ def arrange(image, layout):
         left = 0
         for slide, layer in enumerate(layers):
             left = place_layer(image, layer, layout, slide, left)
+        grow_canvas(image, left)
     finally:
         Gimp.context_pop()
         image.undo_group_end()
 
 
+def has_harmless_extra_page(path):
+    """True for an intact TIFF with an extra page that holds data, not a picture.
+
+    Lightroom stores Content Credentials that way. GIMP loads the photo correctly but warns
+    that the image might be corrupt.
+    """
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as file:
+            order = {b"II*\0": "<", b"MM\0*": ">"}.get(file.read(4))
+            if order is None:
+                return False
+
+            def read(offset, layout):
+                file.seek(offset)
+                return struct.unpack(order + layout, file.read(struct.calcsize(order + layout)))
+
+            pages, offset = [], read(4, "I")[0]
+            while offset and len(pages) < 16:
+                count = read(offset, "H")[0]
+                tags = {}
+                for index in range(count):
+                    entry = offset + 2 + 12 * index
+                    tag, kind, length = read(entry, "HHI")
+                    if tag in (256, 257):
+                        tags[tag] = True
+                    elif tag in (273, 279, 324, 325) and kind in (3, 4):
+                        code = "H" if kind == 3 else "I"
+                        inline = struct.calcsize(code) * length <= 4
+                        start = entry + 8 if inline else read(entry + 8, "I")[0]
+                        tags[tag] = read(start, f"{length}{code}")
+                pages.append(tags)
+                offset = read(offset + 2 + 12 * count, "I")[0]
+    except (OSError, struct.error):
+        return False
+    if not pages or not {256, 257} <= pages[0].keys():
+        return False
+    starts = pages[0].get(273) or pages[0].get(324) or ()
+    lengths = pages[0].get(279) or pages[0].get(325) or ()
+    complete = len(starts) == len(lengths) > 0 and all(
+        start + length <= size for start, length in zip(starts, lengths))
+    return complete and any(not page.keys() & {256, 257} for page in pages[1:])
+
+
+def open_quietly(file):
+    """Open a photo, keeping GIMP's false alarm about Lightroom's extra page off screen."""
+    path = file.get_path()
+    if path is None or not has_harmless_extra_page(path):
+        return Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, file)
+    handler = Gimp.message_get_handler()
+    Gimp.message_set_handler(Gimp.MessageHandlerType.CONSOLE)
+    try:
+        return Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, file)
+    finally:
+        Gimp.message_set_handler(handler)
+
+
 def load_photo(image, file):
     """Open a photo as a new layer for this canvas, converted to its colour space."""
-    photo = Gimp.file_load(Gimp.RunMode.NONINTERACTIVE, file)
+    photo = open_quietly(file)
     if photo is None:
         raise CarouselError(
             f"GIMP couldn't open {file.get_parse_name()}. "
@@ -308,10 +369,15 @@ def plan_shuffle(widths, slide_width):
     widths holds the narrowest width at which each block still fills the height.
     Returns (slides, [(block index, left, width), ...]) from left to right. Each block is
     enlarged a little to use up the spare space, so some edges land on slide lines and
-    others between them.
+    others between them. If a slight trim would save a whole slide, blocks may come out
+    narrower than their width instead, and the next block covers the difference.
     """
-    slides = max(1, -(-sum(widths) // slide_width))
+    slides = max(1, math.ceil(sum(widths) * (1 - MAX_TRIM) / slide_width))
     total = slides * slide_width
+    if sum(widths) > total:
+        # Trim a little more than needed, to leave room for varied edges.
+        keep = max(1 - MAX_TRIM, 0.97 * total / sum(widths))
+        widths = [math.floor(width * keep) for width in widths]
     spare = total - sum(widths)
     best, best_score = None, None
     for _ in range(SHUFFLE_TRIES):
@@ -320,16 +386,15 @@ def plan_shuffle(widths, slide_width):
         edges, used = [0], 0
         for index, cut in zip(order, cuts):
             used += widths[index]
-            edge = used + cut
+            narrowest = edges[-1] + widths[index]
+            edge = max(narrowest, used + cut)
             line = round(edge / slide_width) * slide_width
             # Snap about half of the edges that can reach a slide line.
-            if used <= line <= used + spare and random.random() < 0.5:
+            if narrowest <= line <= used + spare and random.random() < 0.5:
                 edge = line
             edges.append(edge)
         edges.append(total)
         slots = [end - start for start, end in zip(edges, edges[1:])]
-        if any(slot < widths[index] for slot, index in zip(slots, order)):
-            continue
         zoom = max(slot / widths[index] for slot, index in zip(slots, order))
         on_line = [edge % slide_width == 0 for edge in edges[1:-1]]
         mixed = any(on_line) and not all(on_line)
@@ -355,6 +420,15 @@ def resize_canvas(image, slides, slide_width):
                 layer.set_lock_content(True)
                 layer.set_lock_position(True)
     set_slides(image, slides)
+
+
+def grow_canvas(image, right):
+    """Add slides, up to Instagram's limit, so photos reaching this far are exported."""
+    slides = slide_count(image)
+    slide_width = image.get_width() // slides
+    needed = min(MAX_SLIDES, -(-right // slide_width))
+    if needed > slides:
+        resize_canvas(image, needed, slide_width)
 
 
 def source_file(layer):
@@ -411,7 +485,9 @@ def shuffle(image):
         resize_canvas(image, slides, slide_width)
         for number, (block, left, width) in enumerate(plan, 1):
             Gimp.progress_init(f"Placing photos, {number} of {len(plan)}")
-            photos = blocks[block][0]
+            photos, full_width = blocks[block]
+            # A trimmed block keeps its full size; its right edge goes under the next one.
+            width = max(width, full_width)
             heights = [round(width / ratios[index]) for index in photos]
             # Rounding can leave the block a pixel short of the bottom.
             heights[-1] += max(0, height - sum(heights))
@@ -453,6 +529,8 @@ def add_photos(image, files, layout):
         if layout == "auto":
             shuffle(image)
             left = 0
+        else:
+            grow_canvas(image, left)
     finally:
         Gimp.context_pop()
         image.undo_group_end()
@@ -462,8 +540,8 @@ def add_photos(image, files, layout):
         notes.append("This canvas isn't HDR, so highlights brighter than white were cut "
                      "off. Make an HDR canvas with Carousel > New Canvas to keep them.")
     if left > image.get_width():
-        notes.append("The photos are wider than the canvas. Anything past the last slide "
-                     "won't be exported.")
+        notes.append(f"The photos need more than {MAX_SLIDES} slides. Anything past the "
+                     "last slide won't be exported.")
     return notes
 
 
