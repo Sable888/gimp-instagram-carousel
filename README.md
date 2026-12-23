@@ -10,7 +10,7 @@ A GIMP plug-in for laying out seamless Instagram carousels and exporting the sli
 - One-click random layouts that you can still adjust by hand
 - HDR from Lightroom to GIMP and back
 
-Works with GIMP 3.2. Tested with 3.2.8 on Windows and Linux. It has no Windows-only parts, but it hasn't been tested on a Mac yet, so please open an issue if something doesn't work there.
+Works with GIMP 3.2. Tested with 3.2.8 on Windows, Linux and Mac (macOS 15, Apple silicon and Intel). The Mac test was automated and used made-up HDR photos, so please open an issue if something looks wrong on yours.
 
 ## Install
 
@@ -43,12 +43,6 @@ GIMP ignores plug-ins that aren't marked as runnable. The download already has t
 chmod +x ~/Library/"Application Support"/GIMP/3.2/plug-ins/instagram_carousel/instagram_carousel.py
 ```
 
-If it's still missing, macOS may be blocking the file because it came from the internet. This clears the block for this plug-in only:
-
-```sh
-xattr -dr com.apple.quarantine ~/Library/"Application Support"/GIMP/3.2/plug-ins/instagram_carousel
-```
-
 If macOS asks whether GIMP may use your Desktop, Documents or Downloads folder, allow it so the plug-in can read your photos and save the slides.
 
 On Linux, the same `chmod +x` fix applies to the file in the Linux folder.
@@ -74,7 +68,7 @@ Everything is in the **Carousel** tab at the top of GIMP:
    - *One photo per slide, whole photo:* nothing is cropped.
 3. **Shuffle Again:** a new random auto layout, with one click and the same settings.
 4. **Rearrange Photos:** switches layout or auto settings for the photos already on the canvas. The layouts other than auto go in layer order, bottom layer first.
-5. **Export for Lightroom:** saves one TIFF per slide. Slides with no photo are skipped, and earlier exports are never overwritten.
+5. **Export for Lightroom:** saves one flat TIFF per slide, with no layers. See [Lightroom settings](#lightroom-settings). Slides with no photo are skipped, and earlier exports are never overwritten.
 
 ### Auto layout
 
@@ -119,13 +113,36 @@ Any part of a slide that isn't covered by a photo shows the background, which is
 
 *Double size* makes everything twice as large, for more editing in Lightroom before the final 1080px export.
 
-## HDR photos from Lightroom
+## Lightroom settings
 
-Export from Lightroom as **TIFF** with **HDR Output** on, in **HDR Rec. 2020**. GIMP shows anything brighter than white as plain white, but the detail is still there and is kept in the export.
+**1. From Lightroom to GIMP.** Edit your photos in HDR, then export them with custom settings:
+
+| Setting | Choose |
+| --- | --- |
+| Image type | TIFF |
+| HDR Output | On |
+| Colour space | HDR Rec. 2020 |
+| Save Transparency | Off. Photos have no see-through parts, so it only adds an extra channel |
+
+GIMP shows anything brighter than white as plain white, but the detail is still there and is kept in the export. If you don't edit in HDR, ordinary photos work too.
+
+**2. From GIMP to Lightroom.** Use **Carousel > Export for Lightroom**, not GIMP's own File > Export As. It saves each slide as one flat TIFF with no layers and no transparency, so there's nothing to merge first. Your GIMP canvas keeps its layers, so save it as an `.xcf` if you want to change the layout later.
+
+**3. From Lightroom to Instagram.** Import the slides and export them again:
+
+| Setting | Choose |
+| --- | --- |
+| Image type | JPEG |
+| HDR Output | On |
+| Maximize Compatibility | On, so screens without HDR get a normal version |
+| Colour space | HDR sRGB works, but strong colours can shift a little. HDR P3 holds more colour, so try one post with it first |
+| Size | Keep the slide size, 1080 px wide |
+
+When you post, pick the original ratio instead of Instagram's default crop.
+
+### Good to know about HDR
 
 Lightroom's Content Credentials are stored as an extra TIFF page with no picture in it. If you open such a photo with File > Open, GIMP may say "Couldn't read page 2 of 2. Image might be corrupt" or "TIFF directory is missing required ImageLength field". The photo is fine. Add Photos and Shuffle Again check that the file is complete and keep those messages off screen; damaged files still show an error.
-
-After **Export for Lightroom**, import the TIFFs into Lightroom and export them from there with HDR on.
 
 HDR canvases are 32-bit float in linear Rec. 2020, the format Lightroom uses for HDR TIFFs. Turning HDR off makes a 16-bit Adobe RGB canvas.
 
