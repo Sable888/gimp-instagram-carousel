@@ -47,7 +47,7 @@ MAX_SMALL_PER_SLIDE = 3
 SMALL_LANDSCAPE = (0.42, 0.70)
 SMALL_PORTRAIT = (0.30, 0.50)
 # Edge around photos on top: colour and width at Instagram size.
-EDGES = {"black": ("black", 3), "white": ("white", 10)}
+EDGES = {"black": ("black", 3), "white": ("white", 6)}
 # How often a shuffle uses a full-height portrait on top, and overlapping small photos.
 STRIP_CHANCE = 0.4
 OVERLAP_CHANCE = 0.35

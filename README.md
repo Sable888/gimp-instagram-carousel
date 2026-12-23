@@ -2,25 +2,47 @@
 
 A GIMP plug-in for laying out seamless Instagram carousels and exporting the slides as TIFFs that keep HDR highlights, wide colour and copyright info. It adds its own **Carousel** tab to GIMP's menu bar.
 
-![Seven slides made with the plug-in: a neon building across two slides, a stacked pair, a church tower, a green moon, and two small photos overlapping on a cloudy sky](docs/images/example-night-sky.jpg)
+![Five slides: a purple sunset, a ring of coloured moons, two small bordered photos overlapping, and a stacked pair](docs/images/example-night-sky.jpg)
 
-*Eight photos on seven slides, laid out by one shuffle.*
+*Six photos on five slides, laid out by one shuffle. The dotted lines show where the slides split and aren't part of the export.*
 
 - Blank 4:5 or 3:4 canvases, up to 20 slides, with guides in place
 - One-click random layouts that you can still adjust by hand
 - HDR from Lightroom to GIMP and back
 
-Tested with GIMP 3.2.8.
+Works with GIMP 3.2. Tested with 3.2.8 on Windows and Linux. It has no Windows-only parts, but it hasn't been tested on a Mac yet, so please open an issue if something doesn't work there.
 
 ## Install
 
-1. Close GIMP.
-2. On this page, choose **Code > Download ZIP** and unzip it. Copy the whole `instagram_carousel` folder into your GIMP plug-ins folder:
-   - **Windows:** `%appdata%\GIMP\3.2\plug-ins\`
-   - **Mac:** `~/Library/Application Support/GIMP/3.2/plug-ins/`
-   - **Linux:** `~/.config/GIMP/3.2/plug-ins/`
-3. On Mac and Linux, make the plug-in runnable, or GIMP will ignore it: `chmod +x instagram_carousel/instagram_carousel.py`
-4. Open GIMP. **Carousel** appears in the menu bar.
+On this page, choose **Code > Download ZIP** and unzip it. Then close GIMP and copy the whole `instagram_carousel` folder into your GIMP plug-ins folder.
+
+**Windows:** paste `%appdata%\GIMP\3.2\plug-ins\` into the File Explorer address bar to open the folder.
+
+**Mac:** in Finder, choose **Go > Go to Folder** and paste `~/Library/Application Support/GIMP/3.2/plug-ins/`. If the folder doesn't exist, open GIMP once first.
+
+**Linux:** the folder is `~/.config/GIMP/3.2/plug-ins/`.
+
+Open GIMP. **Carousel** appears in the menu bar.
+
+### If the Carousel tab doesn't appear on a Mac
+
+GIMP ignores plug-ins that aren't marked as runnable. The download already has that mark, but some unzip apps drop it. To set it again, open Terminal, paste this and restart GIMP:
+
+```sh
+chmod +x ~/Library/"Application Support"/GIMP/3.2/plug-ins/instagram_carousel/instagram_carousel.py
+```
+
+If it's still missing, macOS may be blocking the file because it came from the internet. This clears the block for this plug-in only:
+
+```sh
+xattr -dr com.apple.quarantine ~/Library/"Application Support"/GIMP/3.2/plug-ins/instagram_carousel
+```
+
+If macOS asks whether GIMP may use your Desktop, Documents or Downloads folder, allow it so the plug-in can read your photos and save the slides.
+
+On Linux, the same `chmod +x` fix applies to the file in the Linux folder.
+
+### Good to know
 
 `instagram_carousel.py` must stay inside its `instagram_carousel` folder. If you had the old plug-ins, delete `batcher`, `slice_by_guides`, `Scale_and_Center_Layers` and `instagram_add_19_guides` from the plug-ins folder.
 
@@ -55,15 +77,15 @@ Some shuffles also lay a full-height portrait over a big photo, which shows on b
 
 Small photos with a thin black line, some of them crossing slide lines:
 
-![Seven slides of sunsets and flowers with four small photos on top](docs/images/example-sunset.jpg)
+![Five slides of red skies, a purple pylon and a red moon, with a small photo crossing the first slide line](docs/images/example-sunset.jpg)
 
 Small photos with a white border:
 
-![Seven slides of lights, a bonfire and a dock with five small bordered photos on top](docs/images/example-city-lights.jpg)
+![Five slides of a bonfire, light trails and glowing mushrooms, with two small bordered photos overlapping](docs/images/example-city-lights.jpg)
 
-A full-height portrait over a big photo, in the middle:
+A full-height portrait over a big photo, using the same photos as the first example:
 
-![Five slides with a portrait over a landscape that shows on both sides](docs/images/example-portrait-strip.jpg)
+![Five slides with a church tower over a cloudy sky that shows on both sides](docs/images/example-portrait-strip.jpg)
 
 Auto prefers to open with a big photo and to keep the middle of big photos off the slide lines, when the sizes allow it. Edges between photos land on a slide line or between lines at random. Up to 5% of a photo's width may be tucked under the next photo.
 
