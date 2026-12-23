@@ -2,7 +2,9 @@
 
 A GIMP plug-in for laying out seamless Instagram carousels and exporting the slides as TIFFs that keep HDR highlights, wide colour and copyright info. It adds its own **Carousel** tab to GIMP's menu bar.
 
-![Six slides made with the plug-in: big photos, a stacked pair and a small photo with a white border](docs/images/example-pair-and-small.jpg)
+![Seven slides made with the plug-in: a neon building across two slides, a stacked pair, a church tower, a green moon, and two small photos overlapping on a cloudy sky](docs/images/example-night-sky.jpg)
+
+*Eight photos on seven slides, laid out by one shuffle.*
 
 - Blank 4:5 or 3:4 canvases, up to 20 slides, with guides in place
 - One-click random layouts that you can still adjust by hand
@@ -24,9 +26,14 @@ Tested with GIMP 3.2.8.
 
 ## Use
 
-![The Carousel tab open in GIMP, above a six-slide canvas](docs/images/carousel-menu.png)
+Everything is in the **Carousel** tab at the top of GIMP:
+
+![The Carousel tab circled in GIMP's menu bar, above a shuffled carousel](docs/images/carousel-tab.jpg)
 
 1. **New Canvas:** pick 4:5 or 3:4 and up to 20 slides. Guides mark where each slide starts.
+
+   ![The New Canvas window, set to 3:4 and 10 slides](docs/images/new-canvas.png)
+
 2. **Add Photos:** pick your photos and a layout.
    - *Auto:* shuffles the photos into a mix of big photos, stacked pairs and small photos on top, with no gaps. See below.
    - *Side by side, full height:* photos flow across the slides in file-name order, and slides are added if they need more room.
@@ -46,11 +53,15 @@ Each shuffle mixes three things, chosen at random:
 
 Some shuffles also lay a full-height portrait over a big photo, which shows on both sides of it.
 
-The same six photos, shuffled again. A small photo crosses a slide line:
+Small photos with a thin black line, some of them crossing slide lines:
 
-![Six slides with a small bordered photo split between slides three and four](docs/images/example-across-the-line.jpg)
+![Seven slides of sunsets and flowers with four small photos on top](docs/images/example-sunset.jpg)
 
-On five slides, with a full-height portrait over a big photo:
+Small photos with a white border:
+
+![Seven slides of lights, a bonfire and a dock with five small bordered photos on top](docs/images/example-city-lights.jpg)
+
+A full-height portrait over a big photo, in the middle:
 
 ![Five slides with a portrait over a landscape that shows on both sides](docs/images/example-portrait-strip.jpg)
 
