@@ -1,92 +1,48 @@
-# 🖼️ GIMP Instagram Carousel Plugins
+# Instagram Carousel for GIMP
 
-A collection of custom GIMP 3.0 plugins for streamlined Instagram carousel creation — including layout, slicing, and high-quality export with TIFF support.
+A GIMP plug-in for laying out seamless Instagram carousels and exporting the slides as TIFFs that keep HDR highlights, wide colour and copyright info. It adds its own **Carousel** tab to GIMP's menu bar.
 
----
+Tested with GIMP 3.2.8.
 
-## 📦 Plugin Contents
+## Install
 
-- `instagram_add_19_guides.zip`  
-  Adds 19 vertical guides to a 21600×1350 canvas for 20-image Instagram carousels.
+1. Close GIMP.
+2. Copy the whole `instagram_carousel` folder into your GIMP plug-ins folder:
+   - **Windows:** `%appdata%\GIMP\3.2\plug-ins\`
+   - **Mac:** `~/Library/Application Support/GIMP/3.2/plug-ins/`
+   - **Linux:** `~/.config/GIMP/3.2/plug-ins/`
+3. On Mac and Linux, make the plug-in runnable, or GIMP will ignore it: `chmod +x instagram_carousel/instagram_carousel.py`
+4. Open GIMP. **Carousel** appears in the menu bar.
 
-- `slice_by_guides.zip`  
-  Uses GIMP's built-in guillotine slicing to split the image along guides.
+`instagram_carousel.py` must stay inside its `instagram_carousel` folder. If you had the old plug-ins, delete `batcher`, `slice_by_guides`, `Scale_and_Center_Layers` and `instagram_add_19_guides` from the plug-ins folder.
 
-- `Scale_and_Center_Layers.zip`  
-  Automatically scales each layer to fit vertically within the canvas (1350px tall).  
-  Does **not** reposition or spread layers horizontally — placement must still be done manually.
+## Use
 
-- `batcher.zip`  
-  A slightly tweaked version of the open-source **Batcher** plugin for export.  
-  - ❗ **Menu location changed**: The "Useful Tool" button now appears under the **Guides** menu (instead of its original location) to match the rest of this plugin suite.
+1. **New Canvas:** pick 4:5 or 3:4 and up to 20 slides. Guides mark where each slide starts.
+2. **Add Photos:** pick your photos. They are placed in file-name order, after any already on the canvas.
+   - *Side by side, full height:* photos flow across the slides.
+   - *One photo per slide, cropped to fill:* the overhang is trimmed off.
+   - *One photo per slide, whole photo:* nothing is cropped.
+3. **Rearrange Photos** (optional): places every photo again, bottom layer first. Use it after reordering layers. Photos already shrunk or cropped don't regain detail.
+4. **Export for Lightroom:** saves one TIFF per slide. Slides with no photo are skipped, and earlier exports are never overwritten.
 
-- `instagram_tiff_export.batcher.json`  
-  A preconfigured export profile for use with Batcher. Exports sliced images as `.TIFF` to preserve HDR quality.
+Any part of a slide that isn't covered by a photo shows the background, which is white. Unlock the `Carousel background` layer to paint it another colour.
 
-- `21600×1350 canvas.xcf`  
-  A base canvas template matching Instagram’s vertical 4:5 aspect ratio.
+| Shape | One slide | 20 slides |
+| --- | --- | --- |
+| 4:5 | 1080 x 1350 | 21600 x 1350 |
+| 3:4 | 1080 x 1440 | 21600 x 1440 |
 
-- `INSTALL_README.txt`  
-  Installation instructions for users.
+*Double size* makes everything twice as large, for more editing in Lightroom before the final 1080px export.
 
----
+## HDR photos from Lightroom
 
-## 🧩 Requirements
+Export from Lightroom as **TIFF** with **HDR Output** on, in **HDR Rec. 2020**. GIMP shows anything brighter than white as plain white, but the detail is still there and is kept in the export.
 
-- GIMP 3.0+
-- Python 3.12 or later
-- Recommended: [Batcher Plugin](https://github.com/kamilburda/batcher) for export automation
+If GIMP says "Couldn't read page 2 of 2. Image might be corrupt", press OK. The photo is fine: that page holds Lightroom's Content Credentials, not a picture. Turning Content Credentials off when you export from Lightroom should stop the message.
 
----
+HDR canvases are 32-bit float in linear Rec. 2020, the format Lightroom uses for HDR TIFFs. Turning HDR off makes a 16-bit Adobe RGB canvas.
 
-## 📤 Exporting with Batcher
+## Older version
 
-This plugin set uses a customized version of the [Batcher plugin by kamilburda](https://github.com/kamilburda/batcher) to automate exporting Instagram carousel slices as TIFF files.
-
-> ⚙️ **Tweak Note**: The Batcher plugin included in this repo has been modified to move the **Useful Tool** menu under **Guides**, keeping all Instagram-related tools in one place.
-
-To use:
-1. Install Batcher (included in this repo).
-2. Launch it via **Guides → Useful Tool**.
-3. Import the provided `.json` export profile.
-4. Use Quick Export to save all slices as high-quality `.TIFF`.
-
----
-
-### ⚠️ Export Bug Warning – 32-bit Float Issues
-
-> 🐛 **Known Issue**: Exporting images in **32-bit floating point** precision mode causes **black or white image outputs** when using Batcher, especially if "Save Layers" is enabled.
-
-✅ **Solution**:  
-Before slicing and exporting:
-- Convert your image to **16-bit Integer (Gamma-corrected)** via:
-  ```
-  Image > Precision > 16-bit Integer (non-linear)
-  ```
-- Then slice and export normally.
-
-🔎 **Why this matters**:  
-This fixes the export glitch, but means you are no longer working in true HDR (32-bit float). The result is **visually identical for Instagram**, but technically not full HDR.
-
----
-
-## 🛠️ Installation
-
-1. Extract each `.zip` folder into your GIMP plug-ins directory:
-   - **Windows:** `%appdata%\\GIMP\\3.0\\plug-ins\\`
-   - **Mac:** `~/Library/Application Support/GIMP/3.0/plug-ins/`
-   - **Linux:** `~/.config/GIMP/3.0/plug-ins/`
-
-2. Ensure each plugin folder contains its `.py` file directly inside.
-3. Restart GIMP.
-4. Find the tools under the **Guides** menu.
-
-### Troubleshooting
-
-On unix systems, you might need to add executable permission to each `.py` file by the `chmod +x` command:
-```bash
-chmod +x batcher/batcher.py 
-chmod +x instagram_add_19_guides/instagram_add_19_guides.py
-chmod +x Scale_and_Center_Layers/Scale_and_Center_Layers.py
-chmod +x slice_by_guides/slice_by_guides.py 
-```
+The original plug-ins, canvas and export preset are in `legacy/`. They cut off HDR highlights, and the bundled Batcher doesn't load in GIMP 3.2.
