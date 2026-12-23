@@ -2,12 +2,18 @@
 
 A GIMP plug-in for laying out seamless Instagram carousels and exporting the slides as TIFFs that keep HDR highlights, wide colour and copyright info. It adds its own **Carousel** tab to GIMP's menu bar.
 
+![Six slides made with the plug-in: big photos, a stacked pair and a small photo with a white border](docs/images/example-pair-and-small.jpg)
+
+- Blank 4:5 or 3:4 canvases, up to 20 slides, with guides in place
+- One-click random layouts that you can still adjust by hand
+- HDR from Lightroom to GIMP and back
+
 Tested with GIMP 3.2.8.
 
 ## Install
 
 1. Close GIMP.
-2. Copy the whole `instagram_carousel` folder into your GIMP plug-ins folder:
+2. On this page, choose **Code > Download ZIP** and unzip it. Copy the whole `instagram_carousel` folder into your GIMP plug-ins folder:
    - **Windows:** `%appdata%\GIMP\3.2\plug-ins\`
    - **Mac:** `~/Library/Application Support/GIMP/3.2/plug-ins/`
    - **Linux:** `~/.config/GIMP/3.2/plug-ins/`
@@ -17,6 +23,8 @@ Tested with GIMP 3.2.8.
 `instagram_carousel.py` must stay inside its `instagram_carousel` folder. If you had the old plug-ins, delete `batcher`, `slice_by_guides`, `Scale_and_Center_Layers` and `instagram_add_19_guides` from the plug-ins folder.
 
 ## Use
+
+![The Carousel tab open in GIMP, above a six-slide canvas](docs/images/carousel-menu.png)
 
 1. **New Canvas:** pick 4:5 or 3:4 and up to 20 slides. Guides mark where each slide starts.
 2. **Add Photos:** pick your photos and a layout.
@@ -37,6 +45,14 @@ Each shuffle mixes three things, chosen at random:
 - **Small photos** sit on top of the big ones at different sizes. About half cross a slide line. Sometimes two overlap at a corner; otherwise they keep clear of each other and of the stacked pairs. They prefer quiet parts of the photo underneath, which is a rough guess at keeping subjects clear.
 
 Some shuffles also lay a full-height portrait over a big photo, which shows on both sides of it.
+
+The same six photos, shuffled again. A small photo crosses a slide line:
+
+![Six slides with a small bordered photo split between slides three and four](docs/images/example-across-the-line.jpg)
+
+On five slides, with a full-height portrait over a big photo:
+
+![Five slides with a portrait over a landscape that shows on both sides](docs/images/example-portrait-strip.jpg)
 
 Auto prefers to open with a big photo and to keep the middle of big photos off the slide lines, when the sizes allow it. Edges between photos land on a slide line or between lines at random. Up to 5% of a photo's width may be tucked under the next photo.
 
@@ -64,6 +80,8 @@ Any part of a slide that isn't covered by a photo shows the background, which is
 Export from Lightroom as **TIFF** with **HDR Output** on, in **HDR Rec. 2020**. GIMP shows anything brighter than white as plain white, but the detail is still there and is kept in the export.
 
 Lightroom's Content Credentials are stored as an extra TIFF page with no picture in it. If you open such a photo with File > Open, GIMP may say "Couldn't read page 2 of 2. Image might be corrupt" or "TIFF directory is missing required ImageLength field". The photo is fine. Add Photos and Shuffle Again check that the file is complete and keep those messages off screen; damaged files still show an error.
+
+After **Export for Lightroom**, import the TIFFs into Lightroom and export them from there with HDR on.
 
 HDR canvases are 32-bit float in linear Rec. 2020, the format Lightroom uses for HDR TIFFs. Turning HDR off makes a 16-bit Adobe RGB canvas.
 
