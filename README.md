@@ -20,7 +20,7 @@ Tested with GIMP 3.2.8.
 
 1. **New Canvas:** pick 4:5 or 3:4 and up to 20 slides. Guides mark where each slide starts.
 2. **Add Photos:** pick your photos and a layout.
-   - *Auto:* shuffles the photos, fills every slide with no gaps and sets the number of slides for you. See below.
+   - *Auto:* shuffles the photos into a mix of big photos, stacked pairs and small photos on top, with no gaps. See below.
    - *Side by side, full height:* photos flow across the slides in file-name order, and slides are added if they need more room.
    - *One photo per slide, cropped to fill:* the overhang is trimmed off.
    - *One photo per slide, whole photo:* nothing is cropped.
@@ -30,12 +30,21 @@ Tested with GIMP 3.2.8.
 
 ### Auto layout
 
-Auto looks at each photo's shape:
+Each shuffle mixes three things, chosen at random:
 
-- **Landscapes:** the number you choose (2 by default) are enlarged across about two slides. The rest are paired one above the other, about one slide per pair. If one would be left over, it is enlarged too.
-- **Portraits and squares:** full height, about one slide for a portrait. *Enlarge portraits across two slides* makes portraits twice as wide, which crops more than half of their height.
+- **Big photos** fill the full height, edge to edge. A 3:2 landscape covers about two slides and a portrait about one.
+- **Stacked pairs** are two landscapes one above the other, about one slide wide.
+- **Small photos** sit on top of the big ones at different sizes. About half cross a slide line. They avoid each other and the stacked pairs, and prefer quiet parts of the photo underneath, which is a rough guess at keeping subjects clear.
 
-Edges between photos land on a slide line or between lines at random. When it saves a whole slide, up to 5% of a photo's width is tucked under the next photo. To adjust a photo, drag it with the Move tool. Photos aren't cropped, so any part that is covered or hangs off the canvas is still there. Shuffling again replaces your adjustments, and Edit > Undo brings them back.
+Edges between photos land on a slide line or between lines at random. Up to 5% of a photo's width may be tucked under the next photo.
+
+Settings, in Add Photos and Rearrange Photos:
+
+- **Slides:** 0 keeps the canvas's slide count. If the photos can't fill that many slides, auto uses a count that fits them. Fewer slides means more small photos on top.
+- **Thin black outline on small photos:** on by default.
+- **Enlarge background portraits across two slides:** makes big portraits twice as wide, which crops more than half of their height.
+
+To adjust a photo, drag it with the Move tool. Photos aren't cropped, so any part that is covered or hangs off the canvas is still there. Shuffling again replaces your adjustments, and Edit > Undo brings them back.
 
 Shuffling reloads photos from their original files to keep them sharp, so finish painting or colour edits after you settle on a layout, and leave the files where they were.
 
