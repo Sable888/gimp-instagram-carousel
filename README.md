@@ -14,9 +14,9 @@ Works with GIMP 3.2. Tested with 3.2.8 on Windows, Linux and Mac (macOS 15, Appl
 
 ## Install
 
-1. On this page, choose **Code > Download ZIP** and unzip it.
-2. Open the unzipped `gimp-instagram-carousel-main` folder. On Windows there is often a second folder with the same name inside it, so open that one too. Keep going until you see a folder called `instagram_carousel`.
-3. Close GIMP, then drag that `instagram_carousel` folder into your GIMP plug-ins folder (see below for where it is). Don't drag the outer `gimp-instagram-carousel-main` folder, or GIMP won't find the plug-in.
+1. Open the [latest release](https://github.com/Sable888/gimp-instagram-carousel/releases/latest). Under **Assets**, download the zip whose name starts with `instagram_carousel`, not "Source code".
+2. Unzip it and find the folder called `instagram_carousel`. Windows may put it inside another folder named after the zip, so open that one first.
+3. Close GIMP, then drag that `instagram_carousel` folder into your GIMP plug-ins folder (see below for where it is).
 4. Open GIMP. **Carousel** appears in the menu bar.
 
 When it's in the right place, the plug-ins folder looks like this:
@@ -149,3 +149,12 @@ HDR canvases are 32-bit float in linear Rec. 2020, the format Lightroom uses for
 ## Older version
 
 The original plug-ins, canvas and export preset are in `legacy/`. They cut off HDR highlights, and the bundled Batcher doesn't load in GIMP 3.2.
+
+## License
+
+The plug-in is free to use, change and share under the [MIT License](LICENSE), as long as you keep the copyright notice.
+
+These parts are not covered by it:
+
+- **Photos and screenshots** in `docs/images/`: all rights reserved. Please don't reuse them.
+- **Older files** in `legacy/`: kept for reference only. The bundled Batcher is by Kamil Burda, under its own [BSD 3-Clause license](legacy/BATCHER_LICENSE.txt).
