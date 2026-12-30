@@ -216,25 +216,28 @@ def fit_layer(layer, width, height):
         layer.scale(width, height, False)
 
 
+def placed_size(image, layout, ratio):
+    """How big a layout makes a photo of this shape, before any trimming."""
+    slide_width, height = image.get_width() // slide_count(image), image.get_height()
+    wider = ratio > slide_width / height
+    if layout == "row" or (layout == "fill") == wider:
+        return max(1, round(height * ratio)), height
+    return slide_width, max(1, round(slide_width / ratio))
+
+
 def place_layer(image, layer, layout, slide, left):
     """Scale and position one photo. Returns the x position where the next one starts."""
     height = image.get_height()
     slide_width = image.get_width() // slide_count(image)
     ratio = layer.get_width() / layer.get_height()
 
+    new_width, new_height = placed_size(image, layout, ratio)
+    fit_layer(layer, new_width, new_height)
     if layout == "row":
-        width = max(1, round(height * ratio))
-        fit_layer(layer, width, height)
         layer.set_offsets(left, 0)
-        return left + width
+        return left + new_width
 
     slide_left = slide * slide_width
-    wider = ratio > slide_width / height
-    if (layout == "fill") == wider:
-        new_width, new_height = max(1, round(height * ratio)), height
-    else:
-        new_width, new_height = slide_width, max(1, round(slide_width / ratio))
-    fit_layer(layer, new_width, new_height)
     x, y = (slide_width - new_width) // 2, (height - new_height) // 2
     if layout == "fill":
         # Trim the overhang so it can't cover the neighbouring slides.
@@ -329,28 +332,52 @@ def open_quietly(file):
         Gimp.message_set_handler(handler)
 
 
-def load_photo(image, file):
-    """Open a photo as a new layer for this canvas, converted to its colour space."""
+def load_photo(image, file, layout=None, size=None):
+    """Open a photo as a new layer for this canvas, converted to its colour space.
+
+    The photo is scaled for the layout, or to the given size, before it reaches the canvas.
+    Scaling it there would keep the full-size original in the undo history, and a few HDR
+    photos are enough to fill GIMP's memory and slow it to a crawl.
+    """
     photo = open_quietly(file)
     if photo is None:
         raise CarouselError(
             f"GIMP couldn't open {file.get_parse_name()}. "
             f"{Gimp.get_pdb().get_last_error() or ''}".strip())
+    work = None
     try:
+        photo.undo_disable()
         photo.policy_rotate(False)
         if len(photo.get_layers()) > 1:
             photo.flatten()
-        layer = Gimp.Layer.new_from_drawable(photo.get_layers()[0], image)
+        original = photo.get_layers()[0]
+        width, height = original.get_width(), original.get_height()
+        ratio = width / height
+        photo_is_hdr = is_hdr(photo)
+        metadata = photo.get_metadata()
+
+        work = Gimp.Image.new_with_precision(
+            width, height, Gimp.ImageBaseType.RGB, image.get_precision())
+        work.undo_disable()
+        work.set_color_profile(image.get_effective_color_profile())
+        scaled = Gimp.Layer.new_from_drawable(original, work)
+        work.insert_layer(scaled, None, 0)
+        photo.delete()
+        photo = None
+        fit_layer(scaled, *(size or placed_size(image, layout, ratio)))
+
+        layer = Gimp.Layer.new_from_drawable(scaled, image)
         layer.set_name(os.path.splitext(file.get_basename())[0])
         layer.set_visible(True)
         write_text(layer, SOURCE_PARASITE, file.get_uri())
-        write_text(layer, RATIO_PARASITE, repr(layer.get_width() / layer.get_height()))
-        metadata = photo.get_metadata()
+        write_text(layer, RATIO_PARASITE, repr(ratio))
         if metadata is not None:
             write_text(layer, METADATA_PARASITE, metadata.serialize())
-        return layer, is_hdr(photo)
+        return layer, photo_is_hdr
     finally:
-        photo.delete()
+        for temporary in (photo, work):
+            if temporary is not None:
+                temporary.delete()
 
 
 # --- Auto layout ------------------------------------------------------------
@@ -517,16 +544,21 @@ def resized_photo(image, layer, width, height):
     """The photo at a new size, reloaded from its file so shuffling never softens it."""
     if (layer.get_width(), layer.get_height()) == (width, height):
         return layer
+    uncropped = abs(layer.get_width() - layer.get_height() * photo_ratio(layer)) <= 2
+    if (uncropped and layer.get_height() >= max(height, image.get_height())
+            and read_text(layer, EDGE_PARASITE) is None):
+        # Shrinking a full-height photo once is sharp enough, and much faster than reloading.
+        fit_layer(layer, width, height)
+        return layer
     file = source_file(layer)
     if file is None:
         fit_layer(layer, width, height)
         return layer
-    fresh, _ = load_photo(image, file)
+    fresh, _ = load_photo(image, file, size=(width, height))
     name = layer.get_name()
     image.insert_layer(fresh, None, image.get_item_position(layer))
     image.remove_layer(layer)
     fresh.set_name(name)
-    fit_layer(fresh, width, height)
     return fresh
 
 
@@ -795,12 +827,12 @@ def add_photos(image, files, layout, wanted=0):
         set_scaling_quality()
         for index, file in enumerate(files):
             Gimp.progress_init(f"Adding photo {index + 1} of {len(files)}")
-            layer, photo_is_hdr = load_photo(image, file)
+            # Auto layout sizes the photos itself once they are all here.
+            first_layout = "row" if layout == "auto" else layout
+            layer, photo_is_hdr = load_photo(image, file, first_layout)
             clipped_hdr |= photo_is_hdr and not is_hdr(image)
             image.insert_layer(layer, None, 0)
-            # Auto layout sizes the photos itself once they are all here.
-            left = place_layer(image, layer, "row" if layout == "auto" else layout,
-                               slide + index, left)
+            left = place_layer(image, layer, first_layout, slide + index, left)
             Gimp.progress_update((index + 1) / len(files))
         if layout == "auto":
             slides, left = shuffle(image, wanted), 0
