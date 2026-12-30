@@ -34,6 +34,8 @@ RATIO_PARASITE = "instagram-carousel-ratio"
 AUTO_PARASITE = "instagram-carousel-settings"
 EDGE_PARASITE = "instagram-carousel-edge"
 
+PHOTO_TYPES = ("tif", "tiff", "psd", "exr", "jxl", "avif", "heic", "png", "jpg", "jpeg")
+
 SHUFFLE_TRIES = 2000
 MAX_ZOOM = 1.15
 # Share of a photo's width that auto layout may cover up to save a whole slide.
@@ -953,8 +955,12 @@ def layout_choice():
     )
 
 
-def ask(procedure, config, fields=None):
-    """Show the standard settings window. True if the user pressed OK."""
+def ask(procedure, config, fields=None, previous=None):
+    """Show the standard settings window. True if the user pressed OK.
+
+    A previous window is closed only once this one is up. Closing it first would bring another
+    app to the front on Windows, and GIMP hides its settings windows when that happens.
+    """
     gi.require_version("GimpUi", "3.0")
     from gi.repository import GimpUi
 
@@ -962,35 +968,147 @@ def ask(procedure, config, fields=None):
     GimpUi.init("instagram_carousel")
     dialog = GimpUi.ProcedureDialog.new(procedure, config, title)
     dialog.fill(fields)
+    if previous is not None:
+        def close_previous():
+            dialog.present()
+            previous.destroy()
+            return GLib.SOURCE_REMOVE
+
+        dialog.connect("map", lambda _dialog: GLib.idle_add(close_previous))
     accepted = dialog.run()
     dialog.destroy()
     return accepted
 
 
-def ask_photos():
-    gi.require_version("Gtk", "3.0")
-    gi.require_version("GimpUi", "3.0")
-    from gi.repository import GimpUi, Gtk
+def natural_order(file):
+    """Sort key that puts photo 2 before photo 10."""
+    return [int(part) if part.isdigit() else part.lower()
+            for part in re.split(r"(\d+)", file.get_basename())]
 
-    GimpUi.init("instagram_carousel")
+
+def photos_in(files):
+    """The photos among some files. A folder counts as the photos directly inside it."""
+    photos = []
+    for file in files:
+        path = file.get_path()
+        if path is None:
+            continue
+        if os.path.isdir(path):
+            try:
+                paths = [os.path.join(path, name) for name in os.listdir(path)]
+            except OSError:
+                continue
+        else:
+            paths = [path]
+        photos += [
+            Gio.File.new_for_path(item) for item in paths
+            if os.path.isfile(item) and not os.path.basename(item).startswith(".")
+            and os.path.splitext(item)[1][1:].lower() in PHOTO_TYPES]
+    return photos
+
+
+def browse_photos(parent):
+    from gi.repository import Gtk
+
     chooser = Gtk.FileChooserNative.new(
-        "Choose photos, in any order (they are placed by file name)", None,
-        Gtk.FileChooserAction.OPEN, "Add", "Cancel")
+        "Choose photos", parent, Gtk.FileChooserAction.OPEN, "Choose", "Cancel")
     chooser.set_select_multiple(True)
     photos = Gtk.FileFilter()
     photos.set_name("Photos")
-    for extension in ("tif", "tiff", "psd", "exr", "jxl", "avif", "heic", "png", "jpg", "jpeg"):
+    for extension in PHOTO_TYPES:
         photos.add_pattern(f"*.{extension}")
         photos.add_pattern(f"*.{extension.upper()}")
     chooser.add_filter(photos)
     chosen = chooser.get_files() if chooser.run() == Gtk.ResponseType.ACCEPT else []
     chooser.destroy()
+    return chosen
 
-    def natural(file):
-        return [int(part) if part.isdigit() else part.lower()
-                for part in re.split(r"(\d+)", file.get_basename())]
 
-    return sorted(chosen, key=natural)
+def ask_photos():
+    """Show a window to drop photos on.
+
+    Returns the photos in file-name order and the window, which is still open. There are no
+    photos and no window if the user cancelled.
+    """
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GimpUi", "3.0")
+    from gi.repository import Gdk, GimpUi, Gtk
+
+    GimpUi.init("instagram_carousel")
+    chosen = {}
+
+    window = Gtk.Dialog(title="Add Photos")
+    window.set_default_size(460, 380)
+    # Stay in sight while photos are dragged over from another window. Don't tie this window
+    # to GIMP's with GimpUi.window_set_transient: on Windows, GIMP then stops keeping it on
+    # top as soon as another app comes to the front.
+    window.set_keep_above(True)
+    window.set_position(Gtk.WindowPosition.CENTER)
+    window.add_button("_Cancel", Gtk.ResponseType.CANCEL)
+    add_button = window.add_button("_Add", Gtk.ResponseType.OK)
+    # Windows puts the main button first, as in the settings window that follows.
+    window.set_alternative_button_order_from_array(
+        [Gtk.ResponseType.OK, Gtk.ResponseType.CANCEL])
+    window.set_default_response(Gtk.ResponseType.OK)
+
+    area = window.get_content_area()
+    area.set_border_width(12)
+    area.set_spacing(12)
+    heading = Gtk.Label()
+    heading.set_markup("<span size='x-large' weight='bold'>Drop photos here</span>")
+    status = Gtk.Label()
+    status.set_line_wrap(True)
+    names = Gtk.Label(xalign=0, yalign=0, margin=8)
+    scroller = Gtk.ScrolledWindow()
+    scroller.set_shadow_type(Gtk.ShadowType.IN)
+    scroller.add(names)
+    buttons = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+    browse_button = Gtk.Button.new_with_mnemonic("_Browse...")
+    clear_button = Gtk.Button.new_with_mnemonic("C_lear")
+    buttons.add(browse_button)
+    buttons.add(clear_button)
+    area.pack_start(heading, False, False, 0)
+    area.pack_start(status, False, False, 0)
+    area.pack_start(scroller, True, True, 0)
+    area.pack_start(buttons, False, False, 0)
+
+    def show(note=""):
+        photos = sorted(chosen.values(), key=natural_order)
+        names.set_text("\n".join(photo.get_basename() for photo in photos))
+        count = len(photos)
+        text = (f"{count} photo{'' if count == 1 else 's'} ready. You can keep adding more."
+                if count else "Drag them in from any folder window, or use Browse.")
+        status.set_text(f"{text}\n{note}" if note else text)
+        add_button.set_sensitive(count > 0)
+        clear_button.set_sensitive(count > 0)
+
+    def take(files):
+        photos = photos_in(files)
+        chosen.update((photo.get_uri(), photo) for photo in photos)
+        show("" if photos or not files else "Nothing there was a photo this can open.")
+
+    def dropped(_widget, _context, _x, _y, data, _info, _time):
+        take([Gio.File.new_for_uri(uri) for uri in data.get_uris() or []])
+
+    def clear(_button):
+        chosen.clear()
+        show()
+
+    # The whole window takes drops, so there is no small target to hit.
+    window.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+    window.drag_dest_add_uri_targets()
+    window.connect("drag-data-received", dropped)
+    browse_button.connect("clicked", lambda _button: take(browse_photos(window)))
+    clear_button.connect("clicked", clear)
+
+    show()
+    window.show_all()
+    if window.run() != Gtk.ResponseType.OK:
+        window.destroy()
+        return [], None
+    window.set_sensitive(False)
+    return sorted(chosen.values(), key=natural_order), window
 
 
 class InstagramCarousel(Gimp.PlugIn):
@@ -1107,9 +1225,10 @@ class InstagramCarousel(Gimp.PlugIn):
         def action():
             slide_count(image)
             if run_mode == Gimp.RunMode.INTERACTIVE:
-                files = ask_photos()
+                files, window = ask_photos()
                 if not files or not ask(
-                        procedure, config, ["layout", "slides", "edge", "wide-portraits"]):
+                        procedure, config, ["layout", "slides", "edge", "wide-portraits"],
+                        window):
                     return self.cancelled(procedure)
             else:
                 files = [Gio.File.new_for_path(path)

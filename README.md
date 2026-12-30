@@ -61,7 +61,7 @@ Everything is in the **Carousel** tab at the top of GIMP:
 
    ![The New Canvas window, set to 3:4 and 10 slides](docs/images/new-canvas.png)
 
-2. **Add Photos:** pick your photos and a layout.
+2. **Add Photos:** drag photos or a whole folder onto the window that opens, from File Explorer, Finder or any other file manager. Or click **Browse** to pick them. Then choose a layout.
    - *Auto:* shuffles the photos into a mix of big photos, stacked pairs and small photos on top, with no gaps. See below.
    - *Side by side, full height:* photos flow across the slides in file-name order, and slides are added if they need more room.
    - *One photo per slide, cropped to fill:* the overhang is trimmed off.
