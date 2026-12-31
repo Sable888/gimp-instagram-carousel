@@ -14,7 +14,7 @@ try:
     run("add-photos", run_mode=N, image=im, files="\n".join(fs), layout="auto", start=fs[0], **extra)
     L = [l for l in im.get_layers() if l.get_name() not in ("Photo 1",) and "back" not in l.get_name()]
     for l in L[:2]: l.attach_parasite(Gimp.Parasite.new("instagram-carousel-keep", 1, base64.b64encode(b"place")))
-    for k in range(10):
+    for k in range(1):
         a = pos(); t = time.time(); r = run("shuffle", run_mode=N, image=im); b = pos()
         out.write(f"{k}:{r.index(0).value_nick},{time.time()-t:.1f}s,moved {sum(a[x]!=b[x] for x in a)} ")
 except Exception as e: out.write(repr(e))

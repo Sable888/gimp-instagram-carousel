@@ -34,7 +34,7 @@ def shot(n, show=False):
     im = pyautogui.screenshot(); im.save(os.path.join(out, n + ".png"))
     if show:
         b = io.BytesIO(); im.convert("L").resize((800, 800 * im.height // im.width)).save(b, "JPEG", quality=30)
-        pics.append((n, base64.b64encode(b.getvalue()).decode()))
+        pics[:] = [x for x in pics if x[0] != n]; pics.append((n, base64.b64encode(b.getvalue()).decode()))
 def title(h):
     b = ctypes.create_unicode_buffer(300); u.GetWindowTextW(h, b, 300); return b.value
 
@@ -53,7 +53,10 @@ for n in range(1, 9):
     im = Image.blend(im, Image.new("RGB", im.size, (n * 30, 255 - n * 30, n * 71 % 256)), .7)
     files.append(os.path.join(photos, f"Photo {n}.tif")); im.save(files[-1])
 def go(name, source, new):
-    say("==", name); shutil.copy(source, os.path.join(plug, "instagram_carousel.py"))
+    say("==", name); src = open(source, encoding="utf-8").read(); lf = os.path.join(out, name + "-calls.txt")
+    src = src.replace("    def run_shuffle(self, procedure, _run_mode, image, _drawables, _config, _data):\n", f"    def run_shuffle(self, procedure, _run_mode, image, _drawables, _config, _data):\n        open(r'{lf}', 'a').write('start ')\n")
+    src = src.replace("    def cancelled(procedure):\n", f"    def cancelled(procedure):\n        open(r'{lf}', 'a').write('cancelled ')\n").replace("    def success(procedure, notes=()):\n", f"    def success(procedure, notes=()):\n        open(r'{lf}', 'a').write('ok ')\n")
+    open(os.path.join(plug, "instagram_carousel.py"), "w", encoding="utf-8").write(src)
     res = os.path.join(out, name + ".txt"); env = dict(os.environ, RESULT=res, PHOTOS=";".join(files), NEW=new)
     p = subprocess.Popen([exe, "--no-splash", "--batch-interpreter", "python-fu-eval", "-b",
         f"exec(open(r'{here}\\start.py').read())"], env=env, stdout=open(os.path.join(out, name + ".log"), "w"), stderr=subprocess.STDOUT)
@@ -66,12 +69,23 @@ def go(name, source, new):
     u.ShowWindow(g, 3); time.sleep(3); q = rect(g); pyautogui.click((q[0] + q[2]) // 2, q[1] + 12); time.sleep(1)
     def seen(): return pyautogui.screenshot().crop((int(q[2] * .25), int(q[3] * .15), int(q[2] * .7), int(q[3] * .9))).convert("L").resize((200, 120))
     from PIL import ImageChops, ImageStat
-    pyautogui.press("f7"); k = wait("Keep Photos", 25); say("keep window", bool(k)); time.sleep(2)
-    if new == "1": pyautogui.hotkey("alt", "f"); time.sleep(1); shot(name + "-keep", True); pyautogui.hotkey("alt", "f"); time.sleep(1)
-    pyautogui.hotkey("alt", "h"); time.sleep(14); a = seen(); r = []
-    for i in range(8):
-        pyautogui.press("f8"); time.sleep(12 if i < 5 else 7); b = seen(); r.append(round(ImageStat.Stat(ImageChops.difference(a, b)).mean[0], 1)); a = b
-    say("change on screen per shuffle", r, "messages", [title(h) for h in wins("Message")], "python processes", subprocess.run("tasklist | findstr /i python", shell=True, capture_output=True, text=True).stdout.count("gimp") , subprocess.run("wmic process where \"name like '%python%'\" get commandline", shell=True, capture_output=True, text=True).stdout.count("carousel"))
+    lg = os.path.join(out, name + "-calls.txt"); calls = lambda: open(lg).read().replace("\n", " ") if os.path.exists(lg) else ""
+    fg = lambda: title(u.GetForegroundWindow())[:40]
+    def step(what, act, secs=12):
+        a, c = seen(), len(calls()); act(); time.sleep(secs); b = seen()
+        say(what, "| change", round(ImageStat.Stat(ImageChops.difference(a, b)).mean[0], 1), "| calls", calls()[c:], "| in front:", fg(), "| gimp enabled", bool(u.IsWindowEnabled(g)))
+    f8 = lambda: pyautogui.press("f8")
+    def menu():
+        pyautogui.press("esc"); pyautogui.click(int(q[2] * .417) if q[2] < 1100 else 427, q[1] + 43 - min(0, q[1])); time.sleep(1.5); shot(name + "-menu", new == "1")
+        for _ in range(3): pyautogui.press("down"); time.sleep(.2)
+        pyautogui.press("enter")
+    step("f8 before keep", f8); step("menu before keep", menu)
+    def keep():
+        pyautogui.press("f7"); k = wait("Keep Photos", 25); time.sleep(2); say("keep window", bool(k), "in front:", fg()); pyautogui.hotkey("alt", "h")
+    step("keep", keep, 15)
+    step("f8 after keep", f8); step("menu after keep", menu); step("menu again", menu)
+    pyautogui.click((q[0] + q[2]) // 2, q[1] + 12); step("f8 after click", f8); step("f8 again", f8)
+    say("messages", [title(h) for h in wins("Message")])
     shot(name + "-end", new == "1")
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True); time.sleep(4)
 try:
@@ -80,6 +94,6 @@ try:
 except Exception:
     say(traceback.format_exc()[-1500:]); shot("error")
 print("::notice title=windows::" + "|".join(lines).replace("\n", "|").replace("%", "%25"))
-n, d = next(((n, d) for n, d in pics if n == "new-end"), pics[-1])
+n, d = next(((n, d) for n, d in pics if n == "new-menu"), pics[-1])
 for k in range(0, len(d), 3900):
     if k < 3900 * 8: print(f"::notice title=pic-{n}-{k // 3900}::{d[k:k + 3900]}")
