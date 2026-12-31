@@ -3,6 +3,7 @@
 
 import base64
 import contextlib
+import faulthandler
 import hashlib
 import json
 import math
@@ -11,6 +12,7 @@ import random
 import re
 import struct
 import sys
+import time
 
 import gi
 
@@ -28,6 +30,11 @@ PROC_EXPORT = "plug-in-instagram-carousel-export"
 
 # Shown in the window titles, to tell which version GIMP is running.
 VERSION = "1.2 test 12"
+
+LOG_NAME = "instagram-carousel.log"
+LOG_LIMIT = 300_000
+# A command that takes this many seconds over one step is stuck, and stops itself.
+STUCK_AFTER = 150
 
 SLIDE_WIDTH = 1080
 RATIOS = {"4x5": 1350, "3x4": 1440}
@@ -98,6 +105,37 @@ FLOAT_PRECISIONS = (
 
 class CarouselError(Exception):
     """A problem the user can fix; its text is shown to them."""
+
+
+# --- Log and stuck commands -------------------------------------------------
+
+log_file = None
+
+
+def log(text):
+    """Add a line to the log in GIMP's settings folder. Never stops the command."""
+    global log_file
+    try:
+        if log_file is None:
+            path = os.path.join(Gimp.directory(), LOG_NAME)
+            mode = "w" if os.path.exists(path) and os.path.getsize(path) > LOG_LIMIT else "a"
+            log_file = open(path, mode, buffering=1, encoding="utf-8")
+        log_file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{os.getpid()}] {text}\n")
+    except OSError:
+        pass
+
+
+def step(text, show=True):
+    """Report the next step of a command, and give it STUCK_AFTER seconds.
+
+    If it takes longer, the log gets the line of code it was stuck at and the command ends.
+    Otherwise it would keep its canvas blocked until GIMP is closed.
+    """
+    log(text)
+    if log_file is not None:
+        faulthandler.dump_traceback_later(STUCK_AFTER, exit=True, file=log_file)
+    if show:
+        Gimp.progress_init(text)
 
 
 # --- Colour -----------------------------------------------------------------
@@ -1062,12 +1100,16 @@ def shuffle(image, wanted=0):
     slide_width, height = image.get_width() // slide_count(image), image.get_height()
     settings = auto_settings(image)
     notes = []
-    Gimp.progress_init("Shuffling photos")
+    step("Shuffling photos")
     image.undo_group_start()
     Gimp.context_push()
     try:
         set_scaling_quality()
-        edited = {index for index in free if is_edited(image, layers[index])}
+        edited = set()
+        for index in free:
+            step(f"Checking photo {index + 1} for edits", show=False)
+            if is_edited(image, layers[index]):
+                edited.add(index)
         ratios = [photo_ratio(layer) for layer in layers]
         widths = [round(height * ratio) for ratio in ratios]
         slides = wanted or slide_count(image)
@@ -1169,7 +1211,7 @@ def shuffle(image, wanted=0):
 
         def place(index, left, top, width, photo_height):
             nonlocal done
-            Gimp.progress_init(f"Placing photo {done + 1} of {total}")
+            step(f"Placing photo {done + 1} of {total}")
             layer = resized_photo(image, layers[index], width, photo_height)
             layer.set_offsets(left, top)
             image.reorder_item(layer, None, 0)
@@ -1200,6 +1242,7 @@ def shuffle(image, wanted=0):
             image.reorder_item(layers[index], None, 0)
 
         if small:
+            step("Looking for quiet spots", show=False)
             table = busy_map(image, [layers[index] for index in small + fixed_small] + on_top,
                              round(image.get_width() * BUSY_ROWS / height), BUSY_ROWS)
             with contextlib.suppress(CarouselError):
@@ -1251,7 +1294,7 @@ def add_photos(image, files, layout, wanted=0, start=None):
         set_scaling_quality()
         resize_canvas(image, slides, slide_width)
         for index, file in enumerate(files):
-            Gimp.progress_init(f"Adding photo {index + 1} of {len(files)}")
+            step(f"Adding photo {index + 1} of {len(files)}")
             # Auto layout sizes the photos itself once they are all here.
             first_layout = "row" if layout == "auto" else layout
             layer, photo_is_hdr = load_photo(image, file, first_layout)
@@ -1314,9 +1357,11 @@ def only_one(image):
         except OSError:
             raise CarouselError("Carousel is still working on this canvas. Try again when it "
                                 "has finished.") from None
+        step("Preparing")
         try:
             yield
         finally:
+            faulthandler.cancel_dump_traceback_later()
             # Windows can take a while to release a lock that is only closed.
             if os.name == "nt":
                 lock.seek(0)
@@ -1444,8 +1489,18 @@ def ask(procedure, config, fields=None, previous=None):
 
         dialog.connect("map", lambda _dialog: GLib.idle_add(close_previous))
     accepted = dialog.run()
-    dialog.destroy()
+    close(dialog)
+    log("Settings window closed")
     return accepted
+
+
+def close(window):
+    """Close a window right away, before the long work starts."""
+    from gi.repository import Gtk
+
+    window.destroy()
+    while Gtk.events_pending():
+        Gtk.main_iteration_do(False)
 
 
 def natural_order(file):
@@ -1713,7 +1768,8 @@ def ask_keep(image):
     by_id = {str(layer.get_id()): layer for layer in photos}
     side_by_side = [(layer, by_id[neighbour.get_active_id()])
                     for layer, neighbour in neighbours.items() if neighbour.get_active_id()]
-    window.destroy()
+    close(window)
+    log("Keep Photos window closed")
     if response not in (Gtk.ResponseType.OK, Gtk.ResponseType.APPLY):
         return None
     return choices, side_by_side, clear_first, response == Gtk.ResponseType.OK
@@ -1831,10 +1887,14 @@ class InstagramCarousel(Gimp.PlugIn):
     @staticmethod
     def finish(procedure, action):
         """Run an action and turn problems into a message GIMP shows."""
+        log(f"{procedure.get_name()} started, version {VERSION}")
         try:
-            return action()
+            result = action()
+            log("Finished")
+            return result
         except (CarouselError, GLib.Error, OSError) as error:
             message = error.message if isinstance(error, GLib.Error) else str(error)
+            log(f"Failed: {message}")
             return procedure.new_return_values(
                 Gimp.PDBStatusType.EXECUTION_ERROR,
                 GLib.Error.new_literal(

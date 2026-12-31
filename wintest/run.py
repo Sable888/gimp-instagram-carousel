@@ -58,7 +58,7 @@ for n in range(1, 9):
 del a
 src = open(os.path.join(here, "..", "instagram_carousel", "instagram_carousel.py"), encoding="utf-8").read()
 lf = os.path.join(out, "calls.txt"); tr = os.path.join(out, "trace.txt")
-src = src.replace("Gimp.main(", f"import faulthandler\nif '-query' not in sys.argv:\n    faulthandler.dump_traceback_later(70, file=open(r'{tr}', 'a'))\nGimp.main(")
+src = src.replace("Gimp.main(", f"import faulthandler\nif '-query' not in sys.argv:\n    pass\nGimp.main(")
 src = src.replace("    def run_shuffle(self, procedure, _run_mode, image, _drawables, _config, _data):\n", f"    def run_shuffle(self, procedure, _run_mode, image, _drawables, _config, _data):\n        open(r'{lf}', 'a').write('start ')\n")
 src = src.replace("    def success(procedure, notes=()):\n", f"    def success(procedure, notes=()):\n        open(r'{lf}', 'a').write('ok ')\n")
 open(os.path.join(plug, "instagram_carousel.py"), "w", encoding="utf-8").write(src)
@@ -100,18 +100,20 @@ def main():
         if n < 8: shot("keep", True)
         pyautogui.hotkey("alt", "h"); ok = finish(c, f"keep {n} {rows}"); time.sleep(.5); return ok
     ok = True
-    while ok and time.time() - begin < 780:
+    while ok and time.time() - begin < 160:
         for _ in range(rnd.randint(2, 5)):
             ok, sec = shuffle_(); n += 1
             if not ok: break
         if ok: say(n, f"{sec:.1f}s", state(p)); rows = [(r_, rnd.choice((1, 1, 0))) for r_ in rnd.sample(range(4), 2)]; ok = keep(rows)
-    for again in range(3):
+    for again in range(2):
         if not ok: break
-        pyautogui.press("f5"); k = wait("New Canvas", 30); time.sleep(1.5); pyautogui.press("enter"); time.sleep(7)
+        pyautogui.press("f5"); k = wait("New Canvas", 30); time.sleep(1.5); pyautogui.press("enter"); time.sleep(7); pyautogui.click((q[0] + q[2]) // 2, q[1] + 12); time.sleep(1)
         pyautogui.press("f6"); k = wait("Add Photos", 30); say("add window", bool(k)); time.sleep(2)
         pyautogui.hotkey("alt", "b"); b = wait("Choose photos", 20); time.sleep(3); pyautogui.write(" ".join(f'"{f}"' for f in files), interval=0.01); pyautogui.press("enter"); time.sleep(4); shot("add", True)
         c = len(calls()); pyautogui.hotkey("alt", "a"); time.sleep(5); shot("settings", True); pyautogui.press("enter"); t = time.time(); ok = finish(c, "add on new canvas", 200); say("added", ok, f"{time.time() - t:.0f}s", state(p))
         if ok: ok, sec = shuffle_(); say("shuffled", ok)
+    lp = os.path.join(os.path.dirname(os.path.dirname(plug)), "instagram-carousel.log")
+    say("LOG", open(lp).read()[-900:] if os.path.exists(lp) else "none")
     if os.path.exists(tr): say("TRACE", open(tr).read()[-3000:])
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
 try: main()

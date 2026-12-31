@@ -51,6 +51,10 @@ On Linux, the same `chmod +x` fix applies to the file in the Linux folder.
 
 `instagram_carousel.py` must stay inside its `instagram_carousel` folder. If you had the old plug-ins, delete `batcher`, `slice_by_guides`, `Scale_and_Center_Layers` and `instagram_add_19_guides` from the plug-ins folder.
 
+### If Carousel gets stuck
+
+A command that hangs on one step stops by itself after two and a half minutes, and GIMP says the plug-in crashed. Use Edit > Undo if the canvas looks half done, then try again. The log in `instagram-carousel.log`, in the folder above `plug-ins`, shows where it got stuck. The version you are running is in the title of each Carousel window.
+
 ## Use
 
 Everything is in the **Carousel** tab at the top of GIMP:
@@ -69,7 +73,7 @@ Everything is in the **Carousel** tab at the top of GIMP:
 
    The canvas keeps the number of slides you chose, in every layout. Turn on **Add slides if the photos need more room** to let it grow, up to 20.
 3. **Shuffle Again:** a new random auto layout, with one click and the same settings.
-4. **Keep Photos:** choose photos that stay in place, or one that always opens the carousel.
+4. **Keep Photos:** choose photos that stay in place, stay side by side, or always open the carousel.
 5. **Change Layout:** switches the photos already on the canvas to another layout from the list under **Add Photos**, such as one photo per slide, or changes its settings. The layouts other than auto move every photo, in layer order, bottom layer first.
 6. **Change Slides:** adds or removes slides at the right end. The photos stay where they are, unless you turn on **Shuffle the photos to fit**.
 7. **Export for Lightroom:** saves one flat TIFF per slide, with no layers. See [Lightroom settings](#lightroom-settings). Slides with no photo are skipped, and earlier exports are never overwritten.
@@ -113,6 +117,8 @@ This window lists every photo with what a shuffle does to it:
 - **Keep in place:** it stays exactly where it is, at the same size, and the others are shuffled around it.
 - **Start photo:** it always opens the carousel. A landscape fills the first two slides. A portrait fills only the first, because two would crop more than half of it. Only one photo can be the start.
 - **Leave out (hidden):** turns the layer's eye off. Hidden photos aren't shuffled or exported.
+
+To keep two photos side by side, find the left one in the list and pick the other under **Photo to its right**. Shuffles then move them together, as two big photos or as two small ones on top. If one of them is the start photo or a big photo kept in place, the other goes right beside it. If there isn't room, the plug-in says so and shuffles them separately.
 
 If an earlier version of this plug-in left some of your photos hidden, set them back to **Shuffle** here.
 
