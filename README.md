@@ -70,7 +70,7 @@ Everything is in the **Carousel** tab at the top of GIMP:
    The canvas keeps the number of slides you chose, in every layout. Turn on **Add slides if the photos need more room** to let it grow, up to 20.
 3. **Shuffle Again:** a new random auto layout, with one click and the same settings.
 4. **Keep Photos:** choose photos that stay in place, or one that always opens the carousel.
-5. **Rearrange Photos:** switches layout or settings for the photos already on the canvas. The layouts other than auto move every photo, in layer order, bottom layer first.
+5. **Change Layout:** switches the photos already on the canvas to another layout from the list under **Add Photos**, such as one photo per slide, or changes its settings. The layouts other than auto move every photo, in layer order, bottom layer first.
 6. **Change Slides:** adds or removes slides at the right end. The photos stay where they are, unless you turn on **Shuffle the photos to fit**.
 7. **Export for Lightroom:** saves one flat TIFF per slide, with no layers. See [Lightroom settings](#lightroom-settings). Slides with no photo are skipped, and earlier exports are never overwritten.
 
@@ -94,10 +94,11 @@ Small photos with a white border:
 
 Auto prefers to open with a big photo and to keep the middle of big photos off the slide lines, when the sizes allow it. Edges between photos land on a slide line or between lines at random. Up to 5% of a photo's width may be tucked under the next photo.
 
-Settings, in Add Photos and Rearrange Photos:
+Settings, in Add Photos and Change Layout:
 
 - **Slides:** how many slides the canvas gets. Fewer slides means more small photos on top. If there are too few photos to fill them all, the slides at the end stay empty and aren't exported.
 - **Add slides if the photos need more room:** lets auto use more slides than that when there are many photos. Off unless you turn it on.
+- **Only a big photo on the first slide:** keeps small photos and stacked pairs off the first slide, with or without a start photo. It is also in Keep Photos.
 - **Edge of photos on top:** a thin black line, a white border or none.
 
 To adjust a photo, drag it with the Move tool. Photos aren't cropped, so any part that is covered or hangs off the canvas is still there. Shuffling again moves it, unless you keep it in place, and Edit > Undo brings it back.

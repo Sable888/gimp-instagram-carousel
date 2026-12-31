@@ -48,9 +48,14 @@ KEEP_START = "start"
 START_HELP = ("The start photo always opens the carousel. A landscape covers the first two "
               "slides. A portrait covers only the first, so it isn't enlarged.")
 
+SETTINGS_SHOWN = ["layout", "slides", "add-slides", "clear-first", "edge"]
 PHOTO_TYPES = ("tif", "tiff", "psd", "exr", "jxl", "avif", "heic", "png", "jpg", "jpeg")
 
 SHUFFLE_TRIES = 2000
+# How often to look for a layout that differs from the current one.
+SAME_TRIES = 25
+SAME_NOTE = ("These photos only fit together in one way, so the shuffle changed nothing. Keep "
+             "fewer photos in place with Carousel > Keep Photos, or add more photos.")
 # Height of the small picture used to find quiet spots.
 BUSY_ROWS = 60
 MAX_ZOOM = 1.15
@@ -86,10 +91,6 @@ FLOAT_PRECISIONS = (
 
 class CarouselError(Exception):
     """A problem the user can fix; its text is shown to them."""
-
-
-class StillBusy(CarouselError):
-    """Another command is still working on the canvas."""
 
 
 # --- Colour -----------------------------------------------------------------
@@ -641,14 +642,15 @@ def place_blocks(blocks, start, end, slide_width):
 
 
 def plan_backgrounds(ratios, widths, free, gaps, slides, height, slide_width, zoom,
-                     small_limit, limits, keep_big):
+                     small_limit, limits, keep_big, clear_first=False):
     """Randomly choose which photos fill the gaps, and where, leaving no space between them.
 
     Returns [((photos, width, ...), left, width), ...] from left to right, or None if nothing
     fits. Photos that aren't used go on top at a small size. Most results have both a stacked
     pair and small photos, but the mix changes from one call to the next. Of several random
     plans it takes the one that best opens with a big photo and keeps the middle of the big
-    photos, where the subject often is, away from the slide lines.
+    photos, where the subject often is, away from the slide lines. With clear_first, one big
+    photo covers the whole first slide.
     """
     length = sum(end - start for start, end in gaps)
     if sum(widths[i] for i in free) * zoom < length:
@@ -682,6 +684,10 @@ def plan_backgrounds(ratios, widths, free, gaps, slides, height, slide_width, zo
         small = len(free) - len(used)
         if small > small_limit or not keep_big <= used:
             continue
+        if clear_first and any(
+                left < slide_width and (len(block[0]) > 1 or left + width < slide_width)
+                for block, left, width in plan):
+            continue
         on_line = [left % slide_width == 0 for _, left, _ in plan[1:]]
         cut_middles = sum(
             1 for block, left, width in plan
@@ -699,20 +705,22 @@ def plan_backgrounds(ratios, widths, free, gaps, slides, height, slide_width, zo
 
 
 def choose_backgrounds(ratios, widths, free, walls, slides, height, slide_width, limits,
-                       keep_big):
+                       keep_big, clear_first=False):
     """Plan the backgrounds as (slides filled, plan).
 
     Fills every slide if there are enough photos, else as many as possible from the left.
     """
-    def attempt(filled, zoom, small_limit, limits, keep_big):
+    def attempt(filled, zoom, small_limit, limits, keep_big, clear_first):
         gaps = gaps_between(walls, filled * slide_width, SMALLEST_GAP * slide_width)
         if not gaps:
             return [] if len(free) <= small_limit and not keep_big else None
         return plan_backgrounds(ratios, widths, free, gaps, filled, height, slide_width, zoom,
-                                small_limit, limits, keep_big)
+                                small_limit, limits, keep_big, clear_first)
 
     # Edited photos should keep about their size, if there is any way to do that.
-    wishes = [(limits, keep_big), ({}, set())] if limits or keep_big else [({}, set())]
+    wishes = [(limits, keep_big, clear_first), (limits, keep_big, False),
+              ({}, set(), clear_first), ({}, set(), False)]
+    wishes = [wish for number, wish in enumerate(wishes) if wish not in wishes[:number]]
     for zooms in ((MAX_ZOOM, 1.3), (1.6,)):
         for filled in range(slides, 0, -1):
             for zoom in zooms:
@@ -862,19 +870,20 @@ def busyness(table, scale, left, top, width, height):
 
 
 def plan_small_photos(ratios, slides, slide_width, height, table, pairs, obstacles=(),
-                      sizes=None):
+                      sizes=None, clear_left=0):
     """Choose sizes and places for the small photos, as (left, top, width, height).
 
     They are spread along the carousel, sometimes with two overlapping at a corner and
     otherwise without touching each other or the obstacles, which are the photos kept in
     place. About half cross a slide line, and quieter parts of the backgrounds are preferred.
     pairs holds the (left, right) of stacked photos, which are kept clear if possible because
-    they are small already. sizes can give the width of some photos, by position.
+    they are small already. sizes can give the width of some photos, by position. Nothing is
+    placed left of clear_left.
     """
     for crowding, avoid in ((1, obstacles),) * 5 + ((0.75, obstacles),) * 3 + (
             (0.55, obstacles),) * 3 + ((0.55, ()),) * 3:
         placed = try_small_photos(ratios, slides, slide_width, height, table, pairs,
-                                  list(avoid), sizes or {}, crowding)
+                                  list(avoid), sizes or {}, crowding, clear_left)
         if placed is not None:
             return placed
     raise CarouselError("There isn't room for this many small photos. Use more slides, or "
@@ -882,10 +891,11 @@ def plan_small_photos(ratios, slides, slide_width, height, table, pairs, obstacl
 
 
 def try_small_photos(ratios, slides, slide_width, height, table, pairs, obstacles, sizes,
-                     crowding):
+                     crowding, clear_left):
     canvas_width, margin = slides * slide_width, round(0.04 * slide_width)
     scale = (len(table) - 1) / height if table else 0
-    stretch = canvas_width / max(1, len(ratios))
+    room = canvas_width - clear_left
+    stretch = room / max(1, len(ratios))
     stretches = random.sample(range(len(ratios)), len(ratios))
     placed = []
     overlaps = len(ratios) > 1 and random.random() < OVERLAP_CHANCE
@@ -905,16 +915,17 @@ def try_small_photos(ratios, slides, slide_width, height, table, pairs, obstacle
             if photo_height > 0.6 * height:
                 photo_height = round(0.6 * height)
                 width = round(photo_height * ratio)
-            width = min(width, canvas_width - 2 * margin)
-            spread = stretch if attempt < 450 else canvas_width
-            middle = (section + 0.5) * stretch + random.uniform(-0.5, 0.5) * spread
-            left = round(min(max(middle - width / 2, margin), canvas_width - margin - width))
+            width = min(width, room - 2 * margin)
+            spread = stretch if attempt < 450 else room
+            middle = clear_left + (section + 0.5) * stretch + random.uniform(-0.5, 0.5) * spread
+            left = round(min(max(middle - width / 2, clear_left + margin),
+                             canvas_width - margin - width))
             top = random.randint(margin, max(margin, height - margin - photo_height))
             if partner and attempt < 450:
                 x, y, w, h = partner
                 left = random.choice((x - width + round(0.3 * w), x + round(0.7 * w)))
                 top = random.choice((y - photo_height + round(0.35 * h), y + round(0.65 * h)))
-                if not (margin <= left <= canvas_width - margin - width
+                if not (clear_left + margin <= left <= canvas_width - margin - width
                         and margin <= top <= height - margin - photo_height):
                     continue
             others = placed if not partner or attempt >= 450 else []
@@ -961,7 +972,7 @@ def add_edge(layer, edge, slide_width):
 
 
 def auto_settings(image):
-    settings = {"edge": "black", "grow": False}
+    settings = {"edge": "black", "grow": False, "clear_first": False}
     settings.update(json.loads(read_text(image, AUTO_PARASITE) or "{}"))
     return settings
 
@@ -996,6 +1007,8 @@ def shuffle(image, wanted=0):
 
     slide_width, height = image.get_width() // slide_count(image), image.get_height()
     settings = auto_settings(image)
+    notes = []
+    Gimp.progress_init("Shuffling photos")
     image.undo_group_start()
     Gimp.context_push()
     try:
@@ -1030,17 +1043,31 @@ def shuffle(image, wanted=0):
         limits = {index: round(MAX_ZOOM * width) for index, width in sizes_now.items()}
         keep_big = {
             index for index in edited if layers[index].get_height() >= 0.95 * height}
-        filled, plan = choose_backgrounds(
-            ratios, widths, free, walls, slides, height, slide_width, limits, keep_big)
-        used = {index for block, _, _ in plan for index in block[0]}
-        small = [index for index in free if index not in used]
+        clear_first = settings["clear_first"] and slides > 1
+        # With few photos left to move, chance often picks the layout that is already there.
+        now = {index: layers[index].get_offsets()[1] for index in range(len(layers))}
+        # Any layout is new if the canvas or the start photo changes.
+        is_new = bool(wanted) or (
+            first is not None and abs(now[first] - first_box[0]) > 0.02 * slide_width)
+        for _ in range(SAME_TRIES):
+            filled, plan = choose_backgrounds(
+                ratios, widths, free, walls, slides, height, slide_width, limits, keep_big,
+                clear_first)
+            used = {index for block, _, _ in plan for index in block[0]}
+            small = [index for index in free if index not in used]
+            if is_new or small or any(abs(now[index] - left) > 0.02 * slide_width
+                            for block, left, _ in plan for index in block[0]):
+                break
+        else:
+            notes.append(SAME_NOTE)
         pairs = [(left, left + width) for block, left, width in plan if len(block[0]) == 2]
 
         def plan_small(table):
             return plan_small_photos(
                 [ratios[index] for index in small], filled, slide_width, height, table, pairs,
                 obstacles, {position: sizes_now[index] for position, index in enumerate(small)
-                            if index in edited and index not in keep_big})
+                            if index in edited and index not in keep_big},
+                slide_width if clear_first and filled > 1 else 0)
 
         # Try it before anything moves, so a canvas that is too full stays as it was.
         boxes = plan_small(None)
@@ -1100,9 +1127,9 @@ def shuffle(image, wanted=0):
         Gimp.context_pop()
         image.undo_group_end()
     if filled < slides:
-        return [f"These photos fill {filled} of the {slides} slides. The empty slides at the "
-                "end won't be exported."]
-    return []
+        notes.append(f"These photos fill {filled} of the {slides} slides. The empty slides at "
+                     "the end won't be exported.")
+    return notes
 
 
 def set_start_photo(image, chosen):
@@ -1198,9 +1225,15 @@ def only_one(image):
                 import fcntl
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise StillBusy("Carousel is still working on this canvas. Try again when it "
-                            "has finished.") from None
-        yield
+            raise CarouselError("Carousel is still working on this canvas. Try again when it "
+                                "has finished.") from None
+        try:
+            yield
+        finally:
+            # Windows can take a while to release a lock that is only closed.
+            if os.name == "nt":
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def slide_metadata(layers, left, right):
@@ -1481,8 +1514,9 @@ def ask_photos():
 def ask_keep(image):
     """Show the photos with what a shuffle does with each.
 
-    Returns ({layer: choice}, whether to shuffle now), or None if the user cancelled. The
-    choices are KEEP_PLACE, KEEP_START, "hidden" and "" for shuffled.
+    Returns ({layer: choice}, whether only a big photo may be on the first slide, whether to
+    shuffle now), or None if the user cancelled. The choices are KEEP_PLACE, KEEP_START,
+    "hidden" and "" for shuffled.
     """
     gi.require_version("Gtk", "3.0")
     gi.require_version("GimpUi", "3.0")
@@ -1519,6 +1553,10 @@ def ask_keep(image):
     scroller.set_shadow_type(Gtk.ShadowType.IN)
     scroller.add(grid)
     area.pack_start(scroller, True, True, 0)
+    clear_box = Gtk.CheckButton.new_with_mnemonic("Only a big photo on the _first slide")
+    clear_box.set_tooltip_text("Small photos and stacked pairs stay off the first slide.")
+    clear_box.set_active(auto_settings(image)["clear_first"])
+    area.pack_start(clear_box, False, False, 0)
 
     boxes = {}
 
@@ -1553,14 +1591,17 @@ def ask_keep(image):
     window.show_all()
     response = window.run()
     choices = {layer: box.get_active_id() for layer, box in boxes.items()}
+    clear_first = clear_box.get_active()
     window.destroy()
     if response not in (Gtk.ResponseType.OK, Gtk.ResponseType.APPLY):
         return None
-    return choices, response == Gtk.ResponseType.OK
+    return choices, clear_first, response == Gtk.ResponseType.OK
 
 
-def keep_photos(image, choices):
-    """Store what a shuffle should do with each photo."""
+def keep_photos(image, choices, clear_first):
+    """Store what a shuffle should do with each photo and with the first slide."""
+    write_text(image, AUTO_PARASITE,
+               json.dumps({**auto_settings(image), "clear_first": clear_first}))
     for layer, choice_id in choices.items():
         layer.set_visible(choice_id != "hidden")
         if choice_id in (KEEP_PLACE, KEEP_START):
@@ -1604,8 +1645,8 @@ class InstagramCarousel(Gimp.PlugIn):
                                "Lay the photos out in a new random order"),
                 PROC_KEEP: (self.run_keep, "_4. Keep Photos...",
                             "Choose photos that stay in place or start the carousel"),
-                PROC_ARRANGE: (self.run_arrange, "_5. Rearrange Photos...",
-                               "Scale and place every photo again, in layer order"),
+                PROC_ARRANGE: (self.run_arrange, "_5. Change Layout...",
+                               "Switch between auto, side by side and one photo per slide"),
                 PROC_SLIDES: (self.run_slides, "_6. Change Slides...",
                               "Add or remove slides at the end of the canvas"),
                 PROC_EXPORT: (self.run_export, "_7. Export for Lightroom...",
@@ -1628,6 +1669,9 @@ class InstagramCarousel(Gimp.PlugIn):
                     "add-slides", "A_dd slides if the photos need more room",
                     "When this is off, the canvas always keeps the number of slides you chose.",
                     False, flags)
+                procedure.add_boolean_argument(
+                    "clear-first", "Auto: only a big photo on the _first slide",
+                    "Small photos and stacked pairs stay off the first slide.", False, flags)
                 procedure.add_choice_argument(
                     "edge", "Auto: edge of photos on _top", "",
                     choice(("black", "Thin black line"), ("white", "White border"),
@@ -1702,7 +1746,7 @@ class InstagramCarousel(Gimp.PlugIn):
                 files, start, window = ask_photos()
                 config.set_property("slides", slide_count(image))
                 if not files or not ask(
-                        procedure, config, ["layout", "slides", "add-slides", "edge"], window):
+                        procedure, config, SETTINGS_SHOWN, window):
                     return self.cancelled(procedure)
             else:
                 files = [Gio.File.new_for_path(path)
@@ -1722,18 +1766,15 @@ class InstagramCarousel(Gimp.PlugIn):
         write_text(image, AUTO_PARASITE, json.dumps({
             "grow": config.get_property("add-slides"),
             "edge": config.get_property("edge"),
+            "clear_first": config.get_property("clear-first"),
         }))
 
     def run_shuffle(self, procedure, _run_mode, image, _drawables, _config, _data):
         def action():
-            try:
-                with only_one(image):
-                    # The notes were shown when the photos were added.
-                    shuffle(image)
-            except StillBusy:
-                # An extra click while the last shuffle is still running.
-                return self.cancelled(procedure)
-            return self.success(procedure)
+            with only_one(image):
+                # Notes about the slides were shown when the photos were added.
+                notes = [note for note in shuffle(image) if note == SAME_NOTE]
+            return self.success(procedure, notes)
         return self.finish(procedure, action)
 
     def run_keep(self, procedure, run_mode, image, _drawables, _config, _data):
@@ -1744,12 +1785,12 @@ class InstagramCarousel(Gimp.PlugIn):
             answer = ask_keep(image)
             if answer is None:
                 return self.cancelled(procedure)
-            choices, shuffle_now = answer
+            choices, clear_first, shuffle_now = answer
             notes = []
             with only_one(image):
                 image.undo_group_start()
                 try:
-                    keep_photos(image, choices)
+                    keep_photos(image, choices, clear_first)
                     if shuffle_now:
                         notes = shuffle(image)
                 finally:
@@ -1762,7 +1803,7 @@ class InstagramCarousel(Gimp.PlugIn):
             slides = slide_count(image)
             if run_mode == Gimp.RunMode.INTERACTIVE:
                 config.set_property("slides", slides)
-                if not ask(procedure, config, ["layout", "slides", "add-slides", "edge"]):
+                if not ask(procedure, config, SETTINGS_SHOWN):
                     return self.cancelled(procedure)
             with only_one(image):
                 self.remember_auto(image, config)
