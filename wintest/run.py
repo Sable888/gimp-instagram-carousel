@@ -93,21 +93,25 @@ def main():
         if not k: say("no keep window", state(p)); shot("nokeep", True); return False
         time.sleep(1.5); x = rect(k)
         for r_, down in rows:
-            pyautogui.click(x[2] - 90, x[1] + 150 + 58 * r_); time.sleep(.5)
-            pyautogui.press("home"); time.sleep(.1)
-            for _ in range(down): pyautogui.press("down"); time.sleep(.1)
-            pyautogui.press("enter"); time.sleep(.4)
-        if n < 8: shot("keep", False)
+            cx, cy = x[2] - 266, x[1] + 194 + 74 * r_
+            pyautogui.click(cx, cy); time.sleep(.7)
+            if n < 8 and r_ == rows[0][0]: shot("popup", True)
+            pyautogui.click(cx, cy + 29 * (1 if down else -1)); time.sleep(.6)
+        if n < 8: shot("keep", True)
         pyautogui.hotkey("alt", "h"); ok = finish(c, f"keep {n} {rows}"); time.sleep(.5); return ok
     ok = True
-    while ok and time.time() - begin < 900:
+    while ok and time.time() - begin < 780:
         for _ in range(rnd.randint(2, 5)):
             ok, sec = shuffle_(); n += 1
             if not ok: break
         if ok: say(n, f"{sec:.1f}s", state(p)); rows = [(r_, rnd.choice((1, 1, 0))) for r_ in rnd.sample(range(4), 2)]; ok = keep(rows)
-    if ok:
-        c = len(calls()); pyautogui.press("f5"); k = wait("New Canvas", 30); time.sleep(1); pyautogui.press("enter"); time.sleep(6)
-        pyautogui.press("f6"); k = wait("Add Photos", 30); say("add window", bool(k))
+    for again in range(3):
+        if not ok: break
+        pyautogui.press("f5"); k = wait("New Canvas", 30); time.sleep(1.5); pyautogui.press("enter"); time.sleep(7)
+        pyautogui.press("f6"); k = wait("Add Photos", 30); say("add window", bool(k)); time.sleep(2)
+        pyautogui.hotkey("alt", "b"); b = wait("Choose photos", 20); time.sleep(3); pyautogui.write(" ".join(f'"{f}"' for f in files), interval=0.01); pyautogui.press("enter"); time.sleep(4); shot("add", True)
+        c = len(calls()); pyautogui.hotkey("alt", "a"); time.sleep(5); shot("settings", True); pyautogui.press("enter"); t = time.time(); ok = finish(c, "add on new canvas", 200); say("added", ok, f"{time.time() - t:.0f}s", state(p))
+        if ok: ok, sec = shuffle_(); say("shuffled", ok)
     if os.path.exists(tr): say("TRACE", open(tr).read()[-3000:])
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
 try: main()

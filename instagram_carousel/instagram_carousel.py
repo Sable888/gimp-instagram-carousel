@@ -26,6 +26,9 @@ PROC_KEEP = "plug-in-instagram-carousel-keep"
 PROC_SLIDES = "plug-in-instagram-carousel-slides"
 PROC_EXPORT = "plug-in-instagram-carousel-export"
 
+# Shown in the window titles, to tell which version GIMP is running.
+VERSION = "1.2 test 12"
+
 SLIDE_WIDTH = 1080
 RATIOS = {"4x5": 1350, "3x4": 1440}
 MAX_SLIDES = 20
@@ -41,6 +44,7 @@ KEEP_PARASITE = "instagram-carousel-keep"
 STAMP_PARASITE = "instagram-carousel-stamp"
 EDITED_PARASITE = "instagram-carousel-edited"
 EDGE_SIZE_PARASITE = "instagram-carousel-edge-size"
+PAIR_PARASITE = "instagram-carousel-pair"
 
 # What shuffling does with a photo, as stored on its layer. Other photos are shuffled.
 KEEP_PLACE = "place"
@@ -54,6 +58,8 @@ PHOTO_TYPES = ("tif", "tiff", "psd", "exr", "jxl", "avif", "heic", "png", "jpg",
 SHUFFLE_TRIES = 2000
 # How often to look for a layout that differs from the current one.
 SAME_TRIES = 25
+PAIR_NOTE = ("There wasn't room to keep a chosen pair of photos side by side. More slides, or "
+             "fewer photos kept in place, would help.")
 SAME_NOTE = ("These photos only fit together in one way, so the shuffle changed nothing. Keep "
              "fewer photos in place with Carousel > Keep Photos, or add more photos.")
 # Height of the small picture used to find quiet spots.
@@ -71,6 +77,7 @@ SMALLEST_GAP = 0.15
 # Size range of the small photos on top, as a share of the slide width.
 SMALL_LANDSCAPE = (0.42, 0.70)
 SMALL_PORTRAIT = (0.30, 0.50)
+SMALL_WIDE = (0.65, 1.00)
 # Edge around photos on top: colour and width at Instagram size.
 EDGES = {"black": ("black", 3), "white": ("white", 6)}
 # How often a shuffle overlaps two small photos.
@@ -218,6 +225,16 @@ def photo_layers(image):
 def start_first(layers):
     """The layers with the start photo, if there is one, moved to the front."""
     return sorted(layers, key=lambda layer: read_text(layer, KEEP_PARASITE) != KEEP_START)
+
+
+def photo_pairs(layers):
+    """Pairs of positions in layers whose photos belong side by side, left one first."""
+    left, right = {}, {}
+    for index, layer in enumerate(layers):
+        name, _, side = (read_text(layer, PAIR_PARASITE) or "").partition(" ")
+        if name:
+            (left if side == "left" else right).setdefault(name, index)
+    return [(left[name], right[name]) for name in left if name in right]
 
 
 def horizontal_span(layer):
@@ -589,14 +606,19 @@ def gaps_between(walls, total, smallest):
     return gaps
 
 
-def make_blocks(ratios, widths, free, height, slide_width, zoom, pairs, limits, keep_big):
+def make_blocks(ratios, widths, free, height, slide_width, zoom, pairs, limits, keep_big,
+                together):
     """Shuffle the free photos into blocks, as (photos, width, least, most, portrait).
 
     A block is one full-height photo, or two landscapes one above the other. It can be shown
     a little narrower than its width, with the next block covering the difference, or
-    enlarged by up to zoom.
+    enlarged by up to zoom. Returns lists of blocks that belong side by side, most of them
+    with one block. together holds the photos that have to be, as (left, right), and the ones
+    that can't be stacked, as (photo,).
     """
-    landscapes = [i for i in free if ratios[i] >= LANDSCAPE_RATIO and i not in keep_big]
+    paired = {index for unit in together for index in unit}
+    landscapes = [i for i in free
+                  if ratios[i] >= LANDSCAPE_RATIO and i not in keep_big and i not in paired]
     stacked = random.sample(landscapes, min(len(landscapes) // 2, pairs) * 2)
     blocks = []
     for index in free:
@@ -612,8 +634,12 @@ def make_blocks(ratios, widths, free, height, slide_width, zoom, pairs, limits, 
         if all(width <= limits.get(index, width) for index in (top, bottom)):
             blocks.append(([top, bottom], width, math.ceil(width * (1 - MAX_TRIM)),
                            math.floor(width * zoom), False))
-    random.shuffle(blocks)
-    return blocks
+    single = {block[0][0]: block for block in blocks if len(block[0]) == 1}
+    groups = [[block] for block in blocks if block[0][0] not in paired]
+    groups += [[single[index] for index in unit] for unit in together
+               if all(index in single for index in unit)]
+    random.shuffle(groups)
+    return groups
 
 
 def place_blocks(blocks, start, end, slide_width):
@@ -642,7 +668,8 @@ def place_blocks(blocks, start, end, slide_width):
 
 
 def plan_backgrounds(ratios, widths, free, gaps, slides, height, slide_width, zoom,
-                     small_limit, limits, keep_big, clear_first=False):
+                     small_limit, limits, keep_big, clear_first=False, together=(),
+                     after=None, before=None):
     """Randomly choose which photos fill the gaps, and where, leaving no space between them.
 
     Returns [((photos, width, ...), left, width), ...] from left to right, or None if nothing
@@ -650,29 +677,47 @@ def plan_backgrounds(ratios, widths, free, gaps, slides, height, slide_width, zo
     pair and small photos, but the mix changes from one call to the next. Of several random
     plans it takes the one that best opens with a big photo and keeps the middle of the big
     photos, where the subject often is, away from the slide lines. With clear_first, one big
-    photo covers the whole first slide.
+    photo covers the whole first slide. together holds (left, right) photos that go side by
+    side. after and before give the photo that has to start or end the gap at some position.
     """
     length = sum(end - start for start, end in gaps)
     if sum(widths[i] for i in free) * zoom < length:
+        return None
+    after, before = after or {}, before or {}
+    placed_first = {after[start] for start, _ in gaps if start in after}
+    placed_last = {before[end] for _, end in gaps if end in before} - placed_first
+    if len(placed_first | placed_last) < len(after) + len(before):
         return None
     want_pair, want_small = random.random() < 0.85, random.random() < 0.9
     plans = []
     for attempt in range(SHUFFLE_TRIES):
         # Zero stays possible: some slide counts can only be filled without a pair.
         pairs = random.randint(0, 1 + slides // 6) if want_pair else 0
-        blocks = make_blocks(ratios, widths, free, height, slide_width, zoom, pairs, limits,
-                             keep_big)
+        ends = placed_first | placed_last
+        groups = make_blocks(ratios, widths, free, height, slide_width, zoom, pairs, limits,
+                             keep_big, [*together, *((index,) for index in ends)])
+        fixed_ends = {group[0][0][0]: group[0] for group in groups if group[0][0][0] in ends}
+        groups = [group for group in groups if group[0][0][0] not in ends]
+        if len(fixed_ends) < len(ends):
+            continue
         plan = []
         for start, end in gaps:
-            chosen, least, most = [], 0, 0
-            for block in list(blocks):
-                if least + block[2] <= end - start:
-                    chosen.append(block)
-                    blocks.remove(block)
-                    least, most = least + block[2], most + block[3]
+            chosen = [fixed_ends[after[start]]] if start in after else []
+            last = [fixed_ends[before[end]]] if end in before else []
+            least = sum(block[2] for block in chosen + last)
+            most = sum(block[3] for block in chosen + last)
+            for group in list(groups):
+                if most >= end - start and chosen + last and random.random() < 0.5:
+                    break
+                if least + sum(block[2] for block in group) <= end - start:
+                    chosen += group
+                    groups.remove(group)
+                    least += sum(block[2] for block in group)
+                    most += sum(block[3] for block in group)
                 # Stop early at random, so photos that just fit aren't always used up.
                 if most >= end - start and random.random() < 0.5:
                     break
+            chosen += last
             placed = place_blocks(chosen, start, end, slide_width) if chosen else None
             if not placed:
                 plan = None
@@ -705,17 +750,20 @@ def plan_backgrounds(ratios, widths, free, gaps, slides, height, slide_width, zo
 
 
 def choose_backgrounds(ratios, widths, free, walls, slides, height, slide_width, limits,
-                       keep_big, clear_first=False):
+                       keep_big, clear_first=False, together=(), after=None, before=None):
     """Plan the backgrounds as (slides filled, plan).
 
     Fills every slide if there are enough photos, else as many as possible from the left.
+    Returns None if the photos that belong side by side can't be.
     """
     def attempt(filled, zoom, small_limit, limits, keep_big, clear_first):
         gaps = gaps_between(walls, filled * slide_width, SMALLEST_GAP * slide_width)
         if not gaps:
-            return [] if len(free) <= small_limit and not keep_big else None
+            fits = len(free) <= small_limit and not keep_big and not after and not before
+            return [] if fits else None
         return plan_backgrounds(ratios, widths, free, gaps, filled, height, slide_width, zoom,
-                                small_limit, limits, keep_big, clear_first)
+                                small_limit, limits, keep_big, clear_first, together, after,
+                                before)
 
     # Edited photos should keep about their size, if there is any way to do that.
     wishes = [(limits, keep_big, clear_first), (limits, keep_big, False),
@@ -729,6 +777,8 @@ def choose_backgrounds(ratios, widths, free, walls, slides, height, slide_width,
                         plan = attempt(filled, zoom, small_limit, *wish)
                         if plan is not None:
                             return filled, plan
+    if together or after or before:
+        return None
     raise CarouselError("These photos don't fit together on this canvas. Use another number "
                         "of slides, or keep fewer photos in place.")
 
@@ -799,12 +849,15 @@ def resized_photo(image, layer, width, height):
         stamp(layer)
         return layer
     fresh, _ = load_photo(image, file, size=(width, height))
-    name, keep = layer.get_name(), read_text(layer, KEEP_PARASITE)
+    name = layer.get_name()
+    choices = {parasite: read_text(layer, parasite)
+               for parasite in (KEEP_PARASITE, PAIR_PARASITE)}
     image.insert_layer(fresh, None, image.get_item_position(layer))
     image.remove_layer(layer)
     fresh.set_name(name)
-    if keep:
-        write_text(fresh, KEEP_PARASITE, keep)
+    for parasite, text in choices.items():
+        if text:
+            write_text(fresh, parasite, text)
     return fresh
 
 
@@ -907,7 +960,8 @@ def try_small_photos(ratios, slides, slide_width, height, table, pairs, obstacle
         for attempt in range(600):
             # Give up the finer wishes one by one if the space is tight.
             shrink = crowding if attempt < 300 else 0.75 * crowding
-            low, high = SMALL_LANDSCAPE if ratio >= 1 else SMALL_PORTRAIT
+            low, high = (SMALL_WIDE if ratio >= 2.4 else
+                         SMALL_LANDSCAPE if ratio >= 1 else SMALL_PORTRAIT)
             width = round(random.uniform(low, high) * slide_width * shrink)
             if number in sizes and attempt < 450:
                 width = sizes[number]
@@ -1049,25 +1103,58 @@ def shuffle(image, wanted=0):
         # Any layout is new if the canvas or the start photo changes.
         is_new = bool(wanted) or (
             first is not None and abs(now[first] - first_box[0]) > 0.02 * slide_width)
+        together, after, before = [], {}, {}
+        for left, right in photo_pairs(layers):
+            if left in free and right in free:
+                together.append((left, right))
+            elif right in free and (left == first or left in fixed_big):
+                end = (covers * slide_width if left == first else
+                       now[left] + layers[left].get_width())
+                after[end] = right
+            elif left in free and right in fixed_big:
+                before[now[right]] = left
+            elif right in free or left in free:
+                notes.append(PAIR_NOTE)
         for _ in range(SAME_TRIES):
-            filled, plan = choose_backgrounds(
+            chosen = choose_backgrounds(
                 ratios, widths, free, walls, slides, height, slide_width, limits, keep_big,
-                clear_first)
+                clear_first, together, after, before)
+            if chosen is None:
+                notes.append(PAIR_NOTE)
+                together, after, before = [], {}, {}
+                chosen = choose_backgrounds(
+                    ratios, widths, free, walls, slides, height, slide_width, limits,
+                    keep_big, clear_first)
+            filled, plan = chosen
             used = {index for block, _, _ in plan for index in block[0]}
             small = [index for index in free if index not in used]
-            if is_new or small or any(abs(now[index] - left) > 0.02 * slide_width
-                            for block, left, _ in plan for index in block[0]):
+            if is_new or small or any(
+                    abs(now[index] - left) > 0.02 * slide_width
+                    for block, left, _ in plan for index in block[0]):
                 break
         else:
             notes.append(SAME_NOTE)
         pairs = [(left, left + width) for block, left, width in plan if len(block[0]) == 2]
 
+        # A pair of small photos is placed as one photo.
+        units = [pair for pair in together if pair[0] in small]
+        units += [(index,) for index in small if not any(index in pair for pair in units)]
+
         def plan_small(table):
-            return plan_small_photos(
-                [ratios[index] for index in small], filled, slide_width, height, table, pairs,
-                obstacles, {position: sizes_now[index] for position, index in enumerate(small)
-                            if index in edited and index not in keep_big},
+            boxes = plan_small_photos(
+                [sum(ratios[index] for index in unit) for unit in units], filled, slide_width,
+                height, table, pairs, obstacles,
+                {position: sum(sizes_now[index] for index in unit)
+                 for position, unit in enumerate(units)
+                 if all(index in edited and index not in keep_big for index in unit)},
                 slide_width if clear_first and filled > 1 else 0)
+            split = []
+            for unit, (left, top, width, photo_height) in zip(units, boxes):
+                for index in unit:
+                    part = width if len(unit) == 1 else round(photo_height * ratios[index])
+                    split.append((index, (left, top, part, photo_height)))
+                    left += part
+            return split
 
         # Try it before anything moves, so a canvas that is too full stays as it was.
         boxes = plan_small(None)
@@ -1117,7 +1204,7 @@ def shuffle(image, wanted=0):
                              round(image.get_width() * BUSY_ROWS / height), BUSY_ROWS)
             with contextlib.suppress(CarouselError):
                 boxes = plan_small(table)
-        for index, box in sorted(zip(small, boxes), key=lambda item: item[1]):
+        for index, box in sorted(boxes, key=lambda item: item[1]):
             layer = place(index, *box)
             if settings["edge"] in EDGES:
                 add_edge(layer, settings["edge"], slide_width)
@@ -1346,7 +1433,8 @@ def ask(procedure, config, fields=None, previous=None):
 
     title = re.sub(r"^_\d\. |\.\.\.$", "", procedure.get_menu_label())
     GimpUi.init("instagram_carousel")
-    dialog = GimpUi.ProcedureDialog.new(procedure, config, title)
+    dialog = GimpUi.ProcedureDialog.new(
+        procedure, config, f"{title} - Carousel {VERSION}")
     dialog.fill(fields)
     if previous is not None:
         def close_previous():
@@ -1418,7 +1506,7 @@ def ask_photos():
     GimpUi.init("instagram_carousel")
     chosen = {}
 
-    window = Gtk.Dialog(title="Add Photos")
+    window = Gtk.Dialog(title=f"Add Photos - Carousel {VERSION}")
     window.set_default_size(460, 440)
     # Stay in sight while photos are dragged over from another window. Don't tie this window
     # to GIMP's with GimpUi.window_set_transient: on Windows, GIMP then stops keeping it on
@@ -1514,9 +1602,9 @@ def ask_photos():
 def ask_keep(image):
     """Show the photos with what a shuffle does with each.
 
-    Returns ({layer: choice}, whether only a big photo may be on the first slide, whether to
-    shuffle now), or None if the user cancelled. The choices are KEEP_PLACE, KEEP_START,
-    "hidden" and "" for shuffled.
+    Returns ({layer: choice}, [(left layer, right layer)] to keep side by side, whether only a
+    big photo may be on the first slide, whether to shuffle now), or None if cancelled. The
+    choices are KEEP_PLACE, KEEP_START, "hidden" and "" for shuffled.
     """
     gi.require_version("Gtk", "3.0")
     gi.require_version("GimpUi", "3.0")
@@ -1530,8 +1618,8 @@ def ask_keep(image):
     selected = {layer.get_id() for layer in image.get_selected_layers()}
 
     GimpUi.init("instagram_carousel")
-    window = Gtk.Dialog(title="Keep Photos")
-    window.set_default_size(560, 560)
+    window = Gtk.Dialog(title=f"Keep Photos - Carousel {VERSION}")
+    window.set_default_size(700, 600)
     window.set_keep_above(True)
     window.set_position(Gtk.WindowPosition.CENTER)
     window.add_button("_Cancel", Gtk.ResponseType.CANCEL)
@@ -1546,8 +1634,9 @@ def ask_keep(image):
     area.set_spacing(12)
     area.pack_start(Gtk.Label(
         label="Choose what Shuffle Again does with each photo. They are listed from left to "
-              "right, and the selected layer is in bold.\n" + START_HELP,
-        xalign=0, wrap=True, max_width_chars=60), False, False, 0)
+              "right, and the selected layer is in bold.\n" + START_HELP + "\nTo keep two photos "
+              "side by side, find the left one and pick the photo to its right.",
+        xalign=0, wrap=True, max_width_chars=80), False, False, 0)
     grid = Gtk.Grid(row_spacing=6, column_spacing=12, margin=8)
     scroller = Gtk.ScrolledWindow()
     scroller.set_shadow_type(Gtk.ShadowType.IN)
@@ -1558,7 +1647,7 @@ def ask_keep(image):
     clear_box.set_active(auto_settings(image)["clear_first"])
     area.pack_start(clear_box, False, False, 0)
 
-    boxes = {}
+    boxes, neighbours = {}, {}
 
     def changed(box):
         # Only one photo can be at the start.
@@ -1567,6 +1656,20 @@ def ask_keep(image):
                 if other is not box and other.get_active_id() == KEEP_START:
                     other.set_active_id("")
 
+    def pair_changed(box):
+        # A photo can only be in one pair.
+        if not box.get_active_id():
+            return
+        layer = next(layer for layer in photos if neighbours[layer] is box)
+        pair = {str(layer.get_id()), box.get_active_id()}
+        for other in photos:
+            if other is not layer and pair & {
+                    neighbours[other].get_active_id(),
+                    str(other.get_id()) if neighbours[other].get_active_id() else None}:
+                neighbours[other].set_active_id("")
+
+    for column, text in ((2, "When shuffling"), (3, "Photo to its right")):
+        grid.attach(Gtk.Label(label=text, xalign=0), column, 0, 1, 1)
     for row, layer in enumerate(photos):
         shape = layer.get_width() / layer.get_height()
         picture = Gtk.Image.new_from_pixbuf(layer.get_thumbnail(
@@ -1585,20 +1688,38 @@ def ask_keep(image):
                           else read_text(layer, KEEP_PARASITE) or "")
         boxes[layer] = box
         box.connect("changed", changed)
-        for column, widget in enumerate((picture, name, box)):
-            grid.attach(widget, column, row, 1, 1)
+        neighbour = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
+        neighbour.append("", "Any photo")
+        for other in photos:
+            if other is not layer:
+                neighbour.append(str(other.get_id()), other.get_name())
+        for cell in neighbour.get_cells():
+            cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
+            cell.set_property("width-chars", 16)
+        neighbour.set_active_id("")
+        neighbours[layer] = neighbour
+        for column, widget in enumerate((picture, name, box, neighbour)):
+            grid.attach(widget, column, row + 1, 1, 1)
+
+    for left, right in photo_pairs(photos):
+        neighbours[photos[left]].set_active_id(str(photos[right].get_id()))
+    for neighbour in neighbours.values():
+        neighbour.connect("changed", pair_changed)
 
     window.show_all()
     response = window.run()
     choices = {layer: box.get_active_id() for layer, box in boxes.items()}
     clear_first = clear_box.get_active()
+    by_id = {str(layer.get_id()): layer for layer in photos}
+    side_by_side = [(layer, by_id[neighbour.get_active_id()])
+                    for layer, neighbour in neighbours.items() if neighbour.get_active_id()]
     window.destroy()
     if response not in (Gtk.ResponseType.OK, Gtk.ResponseType.APPLY):
         return None
-    return choices, clear_first, response == Gtk.ResponseType.OK
+    return choices, side_by_side, clear_first, response == Gtk.ResponseType.OK
 
 
-def keep_photos(image, choices, clear_first):
+def keep_photos(image, choices, side_by_side, clear_first):
     """Store what a shuffle should do with each photo and with the first slide."""
     write_text(image, AUTO_PARASITE,
                json.dumps({**auto_settings(image), "clear_first": clear_first}))
@@ -1608,6 +1729,11 @@ def keep_photos(image, choices, clear_first):
             write_text(layer, KEEP_PARASITE, choice_id)
         elif read_text(layer, KEEP_PARASITE):
             layer.detach_parasite(KEEP_PARASITE)
+        if read_text(layer, PAIR_PARASITE):
+            layer.detach_parasite(PAIR_PARASITE)
+    for number, (left, right) in enumerate(side_by_side):
+        write_text(left, PAIR_PARASITE, f"{number} left")
+        write_text(right, PAIR_PARASITE, f"{number} right")
 
 
 class InstagramCarousel(Gimp.PlugIn):
@@ -1773,7 +1899,7 @@ class InstagramCarousel(Gimp.PlugIn):
         def action():
             with only_one(image):
                 # Notes about the slides were shown when the photos were added.
-                notes = [note for note in shuffle(image) if note == SAME_NOTE]
+                notes = [note for note in shuffle(image) if note in (SAME_NOTE, PAIR_NOTE)]
             return self.success(procedure, notes)
         return self.finish(procedure, action)
 
@@ -1785,12 +1911,12 @@ class InstagramCarousel(Gimp.PlugIn):
             answer = ask_keep(image)
             if answer is None:
                 return self.cancelled(procedure)
-            choices, clear_first, shuffle_now = answer
+            choices, side_by_side, clear_first, shuffle_now = answer
             notes = []
             with only_one(image):
                 image.undo_group_start()
                 try:
-                    keep_photos(image, choices, clear_first)
+                    keep_photos(image, choices, side_by_side, clear_first)
                     if shuffle_now:
                         notes = shuffle(image)
                 finally:
