@@ -47,15 +47,18 @@ plug = os.path.join(os.path.expandvars(r"%APPDATA%\GIMP"), ver, "plug-ins", "ins
 open(os.path.join(os.path.dirname(os.path.dirname(plug)), "shortcutsrc"), "w").write('(file-version 1)\n(action "plug-in-instagram-carousel-add-photos" "F9")\n')
 import psutil, re
 photos = os.path.join(here, "Test photos"); os.makedirs(photos, exist_ok=True)
-open(os.path.join(os.path.dirname(os.path.dirname(plug)), "shortcutsrc"), "w").write('(file-version 1)\n(action "plug-in-instagram-carousel-shuffle" "F9")\n(action "plug-in-instagram-carousel-keep" "F7")\n')
+open(os.path.join(os.path.dirname(os.path.dirname(plug)), "shortcutsrc"), "w").write('(file-version 1)\n(action "plug-in-instagram-carousel-shuffle" "F9")\n(action "plug-in-instagram-carousel-keep" "F7")\n(action "plug-in-instagram-carousel-add-photos" "F6")\n(action "plug-in-instagram-carousel-new" "F5")\n')
 files = []
+import numpy as np, tifffile
+rng = np.random.default_rng(1); big = os.environ.get("BIG", "1") == "1"
 for n in range(1, 9):
-    im = Image.effect_noise((3000, 2000) if n not in (3, 6) else (1600, 2000), 60).convert("RGB")
-    im = Image.blend(im, Image.new("RGB", im.size, (n * 30, 255 - n * 30, n * 71 % 256)), .7)
-    files.append(os.path.join(photos, f"Photo {n}.tif")); im.save(files[-1])
+    h, w = (4000, 6000) if n not in (3, 6) else (5000, 4000)
+    a = np.empty((h, w, 3), np.float32); a[:] = np.array([n * .1, 1 - n * .1, n * .37 % 1], np.float32) ; a += rng.random((h, w, 1), np.float32) * .6
+    a[:, :, 0] += np.linspace(0, 2, w, dtype=np.float32); files.append(os.path.join(photos, f"Photo{n}.tif")); tifffile.imwrite(files[-1], a, photometric="rgb")
+del a
 src = open(os.path.join(here, "..", "instagram_carousel", "instagram_carousel.py"), encoding="utf-8").read()
 lf = os.path.join(out, "calls.txt"); tr = os.path.join(out, "trace.txt")
-src = src.replace("Gimp.main(", f"import faulthandler\nif '-run' in sys.argv:\n    faulthandler.dump_traceback_later(70, file=open(r'{tr}', 'a'))\nGimp.main(")
+src = src.replace("Gimp.main(", f"import faulthandler\nif '-query' not in sys.argv:\n    faulthandler.dump_traceback_later(70, file=open(r'{tr}', 'a'))\nGimp.main(")
 src = src.replace("    def run_shuffle(self, procedure, _run_mode, image, _drawables, _config, _data):\n", f"    def run_shuffle(self, procedure, _run_mode, image, _drawables, _config, _data):\n        open(r'{lf}', 'a').write('start ')\n")
 src = src.replace("    def success(procedure, notes=()):\n", f"    def success(procedure, notes=()):\n        open(r'{lf}', 'a').write('ok ')\n")
 open(os.path.join(plug, "instagram_carousel.py"), "w", encoding="utf-8").write(src)
@@ -67,37 +70,48 @@ def state(p):
         return f"handles {q.num_handles()} threads {q.num_threads()} mem {q.memory_info().private // 2**20}MB gdi {u.GetGuiResources(h, 0)}/{u.GetGuiResources(h, 1)} kids {kids}"
     except Exception as e: return repr(e)
 def main():
-    count = 90
-    env = dict(os.environ, RESULT=res, PHOTOS=";".join(files), COUNT=str(count))
     p = subprocess.Popen([exe, "--no-splash", "--batch-interpreter", "python-fu-eval", "-b", f"exec(open(r'{here}\\start.py').read())"],
-        env=env, stdout=open(os.path.join(out, "gimp.log"), "w"), stderr=subprocess.STDOUT)
-    last, n, seen_at, begin = "", 0, time.time(), time.time()
-    while time.time() - begin < 1100:
-        time.sleep(1); t = open(res).read() if os.path.exists(res) else ""
-        if t != last:
-            last, seen_at = t, time.time(); n = t.count("success")
-            if n % 10 == 0 or "DONE" in t: say(n, t.strip().splitlines()[-1], state(p))
-        if "DONE" in t: break
-        if time.time() - seen_at > 100: say("STUCK after", n, state(p)); shot("stuck", True); break
-    g = wait("Rec. 2020", 10)
-    if g and "DONE" in last:
-        for w in wins("Welcome"): u.PostMessageW(w, 0x10, 0, 0)
-        u.ShowWindow(g, 3); time.sleep(2); q = rect(g); pyautogui.click((q[0] + q[2]) // 2, q[1] + 12); time.sleep(1)
-        calls = lambda: open(lf).read().split()
-        for i in range(25):
-            c = len(calls()); pyautogui.press("f9"); t = time.time()
-            if i in (4, 14):
-                while time.time() - t < 80 and calls()[c:].count("ok") < 1: time.sleep(.3)
-                time.sleep(1); c = len(calls()); pyautogui.press("f7"); k = wait("Keep Photos", 25); time.sleep(1); pyautogui.hotkey("alt", "h"); t = time.time()
-                say("keep window", bool(k))
-            while time.time() - t < 80 and calls()[c:].count("ok") < 1: time.sleep(.3)
-            time.sleep(.7)
-            if calls()[c:].count("ok") < 1: say("GUI STUCK at", i, calls()[c:], state(p)); shot("stuck", True); break
-            if i % 6 == 0: say("gui", i, f"{time.time() - t:.1f}s", state(p))
-    log = open(os.path.join(out, "gimp.log"), errors="replace").read(); say("log size", len(log), log[-700:])
-    if os.path.exists(tr): say("TRACE", open(tr).read()[-1500:])
+        env=dict(os.environ, RESULT=res, PHOTOS=";".join(files), COUNT="0"), stdin=subprocess.DEVNULL, creationflags=8)
+    end = time.time() + 300
+    while time.time() < end and "DONE" not in (open(res).read() if os.path.exists(res) else ""): time.sleep(1)
+    say(open(res).read(), state(p)); g = wait("Rec. 2020", 10)
+    for w in wins("Welcome"): u.PostMessageW(w, 0x10, 0, 0)
+    u.ShowWindow(g, 3); time.sleep(2); q = rect(g); pyautogui.click((q[0] + q[2]) // 2, q[1] + 12); time.sleep(1)
+    calls = lambda: open(lf).read().split() if os.path.exists(lf) else []
+    rnd = __import__("random").Random(5)
+    def finish(c, what, secs=130):
+        t = time.time()
+        while time.time() - t < secs:
+            if calls()[c:].count("ok"): return True
+            time.sleep(.3)
+        say("STUCK:", what, calls()[c:], state(p), "windows", [title(h) for h in wins("") if title(h)][:12]); shot("stuck", True); return False
+    begin = time.time(); n = 0
+    def shuffle_():
+        c = len(calls()); t = time.time(); pyautogui.press("f9"); ok = finish(c, f"shuffle {n}"); time.sleep(.5); return ok, time.time() - t
+    def keep(rows):
+        c = len(calls()); pyautogui.press("f7"); k = wait("Keep Photos", 40)
+        if not k: say("no keep window", state(p)); shot("nokeep", True); return False
+        time.sleep(1.5); x = rect(k)
+        for r_, down in rows:
+            pyautogui.click(x[2] - 90, x[1] + 150 + 58 * r_); time.sleep(.5)
+            for _ in range(abs(down)): pyautogui.press("down" if down > 0 else "up"); time.sleep(.1)
+            pyautogui.press("enter"); time.sleep(.4)
+        if n < 8: shot("keep", False)
+        pyautogui.hotkey("alt", "h"); ok = finish(c, f"keep {n} {rows}"); time.sleep(.5); return ok
+    ok = True
+    while ok and time.time() - begin < 900:
+        for _ in range(rnd.randint(2, 5)):
+            ok, sec = shuffle_(); n += 1
+            if not ok: break
+        if ok: say(n, f"{sec:.1f}s", state(p)); rows = [(r_, rnd.choice((1, 1, -1))) for r_ in rnd.sample(range(4), 2)]; ok = keep(rows)
+    if ok:
+        c = len(calls()); pyautogui.press("f5"); k = wait("New Canvas", 30); time.sleep(1); pyautogui.press("enter"); time.sleep(6)
+        pyautogui.press("f6"); k = wait("Add Photos", 30); say("add window", bool(k))
+    if os.path.exists(tr): say("TRACE", open(tr).read()[-3000:])
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
 try: main()
 except Exception: say(traceback.format_exc()[-1500:]); shot("error")
 t = "|".join(lines).replace("\n", "|").replace("%", "%25")
+for n_, d in pics[-1:]:
+    for k in range(0, min(len(d), 3900 * 6), 3900): print(f"::notice title=pic-{n_}-{k // 3900}::{d[k:k + 3900]}")
 for k in range(0, len(t), 3800): print(f"::notice title=windows{k}::" + t[k:k + 3800])

@@ -20,7 +20,7 @@ jobs:
             Write-Output "::notice title=winget::$($w -join '|')"
           }
           Write-Output "::notice title=where::$((Get-ChildItem 'C:\Program Files\GIMP*\bin\gimp*.exe', "$env:LOCALAPPDATA\Programs\GIMP*\bin\gimp*.exe" -ErrorAction SilentlyContinue | ForEach-Object FullName) -join '|')"
-          pip install pyautogui uiautomation pillow psutil
+          pip install pyautogui uiautomation pillow psutil tifffile numpy
       - name: Test
         shell: pwsh
         run: |
