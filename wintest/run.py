@@ -100,7 +100,7 @@ def main():
         if n < 8: shot("keep", True)
         pyautogui.hotkey("alt", "h"); ok = finish(c, f"keep {n} {rows}"); time.sleep(.5); return ok
     ok = True
-    while ok and time.time() - begin < 160:
+    while ok and time.time() - begin < 110:
         for _ in range(rnd.randint(2, 5)):
             ok, sec = shuffle_(); n += 1
             if not ok: break
@@ -108,7 +108,10 @@ def main():
     for again in range(2):
         if not ok: break
         pyautogui.press("f5"); k = wait("New Canvas", 30); time.sleep(1.5); pyautogui.press("enter"); time.sleep(7); pyautogui.click((q[0] + q[2]) // 2, q[1] + 12); time.sleep(1)
-        pyautogui.press("f6"); k = wait("Add Photos", 30); say("add window", bool(k)); time.sleep(2)
+        pyautogui.click(426, 43); time.sleep(1.5); pyautogui.press("down"); time.sleep(.2); pyautogui.press("down"); time.sleep(.2); pyautogui.press("enter"); k = wait("Add Photos", 30)
+        if not k: shot("noadd", True); ok = False; break
+        
+        say("add window", bool(k)); time.sleep(2)
         pyautogui.hotkey("alt", "b"); b = wait("Choose photos", 20); time.sleep(3); pyautogui.write(" ".join(f'"{f}"' for f in files), interval=0.01); pyautogui.press("enter"); time.sleep(4); shot("add", True)
         c = len(calls()); pyautogui.hotkey("alt", "a"); time.sleep(5); shot("settings", True); pyautogui.press("enter"); t = time.time(); ok = finish(c, "add on new canvas", 200); say("added", ok, f"{time.time() - t:.0f}s", state(p))
         if ok: ok, sec = shuffle_(); say("shuffled", ok)
