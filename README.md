@@ -61,14 +61,18 @@ Everything is in the **Carousel** tab at the top of GIMP:
 
    ![The New Canvas window, set to 3:4 and 10 slides](docs/images/new-canvas.png)
 
-2. **Add Photos:** drag photos or a whole folder onto the window that opens, from File Explorer, Finder or any other file manager. Or click **Browse** to pick them. Then choose a layout.
+2. **Add Photos:** drag photos or a whole folder onto the window that opens, from File Explorer, Finder or any other file manager. Or click **Browse** to pick them. Pick a start photo if you want one (see [Keep Photos](#keep-photos)), then choose a layout.
    - *Auto:* shuffles the photos into a mix of big photos, stacked pairs and small photos on top, with no gaps. See below.
-   - *Side by side, full height:* photos flow across the slides in file-name order, and slides are added if they need more room.
+   - *Side by side, full height:* photos flow across the slides in file-name order. If they are too long for the canvas, they are made smaller to fit.
    - *One photo per slide, cropped to fill:* the overhang is trimmed off.
    - *One photo per slide, whole photo:* nothing is cropped.
+
+   The canvas keeps the number of slides you chose, in every layout. Turn on **Add slides if the photos need more room** to let it grow, up to 20.
 3. **Shuffle Again:** a new random auto layout, with one click and the same settings.
-4. **Rearrange Photos:** switches layout or auto settings for the photos already on the canvas. The layouts other than auto go in layer order, bottom layer first.
-5. **Export for Lightroom:** saves one flat TIFF per slide, with no layers. See [Lightroom settings](#lightroom-settings). Slides with no photo are skipped, and earlier exports are never overwritten.
+4. **Keep Photos:** choose photos that stay in place, or one that always opens the carousel.
+5. **Rearrange Photos:** switches layout or settings for the photos already on the canvas. The layouts other than auto move every photo, in layer order, bottom layer first.
+6. **Change Slides:** adds or removes slides at the right end. The photos stay where they are, unless you turn on **Shuffle the photos to fit**.
+7. **Export for Lightroom:** saves one flat TIFF per slide, with no layers. See [Lightroom settings](#lightroom-settings). Slides with no photo are skipped, and earlier exports are never overwritten.
 
 ### Auto layout
 
@@ -78,7 +82,7 @@ Each shuffle mixes three things, chosen at random:
 - **Stacked pairs** are two landscapes one above the other, about one slide wide.
 - **Small photos** sit on top of the big ones at different sizes. About half cross a slide line. Sometimes two overlap at a corner; otherwise they keep clear of each other and of the stacked pairs. They prefer quiet parts of the photo underneath, which is a rough guess at keeping subjects clear.
 
-Some shuffles also lay a full-height portrait over a big photo, which shows on both sides of it.
+A big portrait always stays within one slide and is never enlarged across two. Small photos, portraits included, can cross a slide line.
 
 Small photos with a thin black line, some of them crossing slide lines:
 
@@ -88,21 +92,32 @@ Small photos with a white border:
 
 ![Five slides of a bonfire, light trails and glowing mushrooms, with two small bordered photos overlapping](docs/images/example-city-lights.jpg)
 
-A full-height portrait over a big photo, using the same photos as the first example:
-
-![Five slides with a church tower over a cloudy sky that shows on both sides](docs/images/example-portrait-strip.jpg)
-
 Auto prefers to open with a big photo and to keep the middle of big photos off the slide lines, when the sizes allow it. Edges between photos land on a slide line or between lines at random. Up to 5% of a photo's width may be tucked under the next photo.
 
 Settings, in Add Photos and Rearrange Photos:
 
-- **Slides:** 0 keeps the canvas's slide count. If the photos can't fill that many slides, auto uses a count that fits them. Fewer slides means more small photos on top.
+- **Slides:** how many slides the canvas gets. Fewer slides means more small photos on top. If there are too few photos to fill them all, the slides at the end stay empty and aren't exported.
+- **Add slides if the photos need more room:** lets auto use more slides than that when there are many photos. Off unless you turn it on.
 - **Edge of photos on top:** a thin black line, a white border or none.
-- **Enlarge background portraits across two slides:** makes big portraits twice as wide, which crops more than half of their height.
 
-To adjust a photo, drag it with the Move tool. Photos aren't cropped, so any part that is covered or hangs off the canvas is still there. Shuffling again replaces your adjustments, and Edit > Undo brings them back.
+To adjust a photo, drag it with the Move tool. Photos aren't cropped, so any part that is covered or hangs off the canvas is still there. Shuffling again moves it, unless you keep it in place, and Edit > Undo brings it back.
 
-Shuffling reloads photos from their original files to keep them sharp, so finish painting or colour edits after you settle on a layout, and leave the files where they were.
+Text, logos and other layers you add yourself are never moved or resized, and they stay on top. To have a photo shuffled, add it with **Add Photos**.
+
+### Keep Photos
+
+This window lists every photo with what a shuffle does to it:
+
+- **Shuffle:** moves it. This is the normal setting.
+- **Keep in place:** it stays exactly where it is, at the same size, and the others are shuffled around it.
+- **Start photo:** it always opens the carousel. A landscape fills the first two slides. A portrait fills only the first, because two would crop more than half of it. Only one photo can be the start.
+- **Leave out (hidden):** turns the layer's eye off. Hidden photos aren't shuffled or exported.
+
+If an earlier version of this plug-in left some of your photos hidden, set them back to **Shuffle** here.
+
+### Editing photos
+
+You can paint on a photo, change its colours or add a mask, and shuffling keeps that. Photos you haven't edited are reloaded from their original files at each new size, so they stay sharp. Leave those files where they were. An edited photo is resized from the canvas instead, so it is softer if it was small and gets bigger. Edit it while it is big, or keep it in place.
 
 Any part of a slide that isn't covered by a photo shows the background, which is white. Unlock the `Carousel background` layer to paint it another colour.
 
