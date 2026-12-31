@@ -94,7 +94,8 @@ def main():
         time.sleep(1.5); x = rect(k)
         for r_, down in rows:
             pyautogui.click(x[2] - 90, x[1] + 150 + 58 * r_); time.sleep(.5)
-            for _ in range(abs(down)): pyautogui.press("down" if down > 0 else "up"); time.sleep(.1)
+            pyautogui.press("home"); time.sleep(.1)
+            for _ in range(down): pyautogui.press("down"); time.sleep(.1)
             pyautogui.press("enter"); time.sleep(.4)
         if n < 8: shot("keep", False)
         pyautogui.hotkey("alt", "h"); ok = finish(c, f"keep {n} {rows}"); time.sleep(.5); return ok
@@ -103,7 +104,7 @@ def main():
         for _ in range(rnd.randint(2, 5)):
             ok, sec = shuffle_(); n += 1
             if not ok: break
-        if ok: say(n, f"{sec:.1f}s", state(p)); rows = [(r_, rnd.choice((1, 1, -1))) for r_ in rnd.sample(range(4), 2)]; ok = keep(rows)
+        if ok: say(n, f"{sec:.1f}s", state(p)); rows = [(r_, rnd.choice((1, 1, 0))) for r_ in rnd.sample(range(4), 2)]; ok = keep(rows)
     if ok:
         c = len(calls()); pyautogui.press("f5"); k = wait("New Canvas", 30); time.sleep(1); pyautogui.press("enter"); time.sleep(6)
         pyautogui.press("f6"); k = wait("Add Photos", 30); say("add window", bool(k))
