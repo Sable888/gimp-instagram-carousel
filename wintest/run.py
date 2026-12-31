@@ -46,7 +46,7 @@ ver = os.listdir(os.path.expandvars(r"%APPDATA%\GIMP"))[0]
 plug = os.path.join(os.path.expandvars(r"%APPDATA%\GIMP"), ver, "plug-ins", "instagram_carousel"); os.makedirs(plug, exist_ok=True)
 open(os.path.join(os.path.dirname(os.path.dirname(plug)), "shortcutsrc"), "w").write('(file-version 1)\n(action "plug-in-instagram-carousel-add-photos" "F9")\n')
 photos = os.path.join(here, "Test photos"); os.makedirs(photos, exist_ok=True)
-open(os.path.join(os.path.dirname(os.path.dirname(plug)), "shortcutsrc"), "w").write('(file-version 1)\n(action "plug-in-instagram-carousel-shuffle" "F8")\n(action "plug-in-instagram-carousel-keep" "F7")\n')
+open(os.path.join(os.path.dirname(os.path.dirname(plug)), "shortcutsrc"), "w").write('(file-version 1)\n(action "plug-in-instagram-carousel-shuffle" "F9")\n(action "plug-in-instagram-carousel-keep" "F7")\n')
 files = []
 for n in range(1, 9):
     im = Image.effect_noise((6000, 4000) if n not in (3, 6) else (3200, 4000), 60).convert("RGB")
@@ -74,9 +74,9 @@ def go(name, source, new):
     def step(what, act, secs=12):
         a, c = seen(), len(calls()); act(); time.sleep(secs); b = seen()
         say(what, "| change", round(ImageStat.Stat(ImageChops.difference(a, b)).mean[0], 1), "| calls", calls()[c:], "| in front:", fg(), "| gimp enabled", bool(u.IsWindowEnabled(g)))
-    f8 = lambda: pyautogui.press("f8")
+    f8 = lambda: pyautogui.press("f9")
     def menu():
-        pyautogui.press("esc"); pyautogui.click(int(q[2] * .417) if q[2] < 1100 else 427, q[1] + 43 - min(0, q[1])); time.sleep(1.5); shot(name + "-menu", new == "1")
+        pyautogui.press("esc"); pyautogui.click(426, q[1] + 43 - min(0, q[1])); time.sleep(1.5); shot(name + "-menu", new == "1")
         for _ in range(3): pyautogui.press("down"); time.sleep(.2)
         pyautogui.press("enter")
     step("f8 before keep", f8); step("menu before keep", menu)
